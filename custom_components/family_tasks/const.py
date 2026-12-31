@@ -2,15 +2,17 @@
 
 DOMAIN = "family_tasks"
 NAME = "Family tasks"
-VERSION = "0.9.2"
+VERSION = "0.10.0"
 
+# Die Einrichtung nennt die ersten Mitmachenden; «parents» gibt es nur in Installationen bis 0.9.
 CONF_MEMBERS = "members"
 CONF_PARENTS = "parents"
 
+# Sichtbarkeit: privat, alle Mitmachenden oder «team:<id>».
 PRIVATE = "privat"
-PARENTS = "eltern"
-FAMILY = "familie"
-VISIBILITIES = (PRIVATE, PARENTS, FAMILY)
+EVERYONE = "alle"
+TEAM = "team:"
+VISIBILITY_PATTERN = r"privat|alle|team:[0-9a-z]+"
 
 # Spalten des Boards; «Erledigt» ist `completed`.
 STATUSES = ("offen", "laufend", "wartet")

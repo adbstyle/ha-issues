@@ -1,8 +1,8 @@
 // Die Darstellungen einer Ansicht: Board mit Swimlanes und Tabelle, beide gruppierbar.
-import { tr, words } from "./i18n.js?v=0.9.2";
-import { COL_KEYS, key, colOf, scope, matches, groupItems, byUrgency, byDone, byNumber } from "./model.js?v=0.9.2";
-import { COLS, TYPE_NAMES, VIS, VIS_ICON, esc, icon, typeIcon, prioIcon, lozenge, tag, button, dateChip, nextChip } from "./util.js?v=0.9.2";
-import { repeatText, remindText } from "./detail.js?v=0.9.2";
+import { tr, words } from "./i18n.js?v=0.10.0";
+import { COL_KEYS, key, colOf, scope, matches, groupItems, byUrgency, byDone, byNumber } from "./model.js?v=0.10.0";
+import { COLS, TYPE_NAMES, esc, icon, typeIcon, prioIcon, lozenge, tag, button, dateChip, nextChip } from "./util.js?v=0.10.0";
+import { repeatText, remindText } from "./detail.js?v=0.10.0";
 
 export const DUE_NAMES = words({ late: "Überfällig", week: "Nächste 7 Tage", month: "Nächste 30 Tage", later: "Später", none: "Ohne Termin", done: "Erledigt" });
 
@@ -69,7 +69,7 @@ export const LayoutMixin = {
       t.links.length ? meta("link", t.links.length, tr("Verknüpfungen")) : "",
       t.repeat ? meta("repeat", "", repeatText(t.repeat)) : "",
       t.remind != null && t.due_date ? meta("bell", "", remindText(t.remind)) : "",
-      t.visibility !== "familie" ? meta(VIS_ICON[t.visibility], VIS[t.visibility], tr("Sichtbar für")) : "",
+      t.visibility !== "alle" ? meta(this.vis(t.visibility).icon, esc(this.vis(t.visibility).name), tr("Sichtbar für")) : "",
     ].join("");
     return `<div class="ds-card ${t.completed ? "done" : ""}" tabindex="0" data-act="open" data-id="${t.id}">
       ${t.tags.length ? `<div class="chips">${t.tags.map(tag).join("")}</div>` : ""}

@@ -6,7 +6,7 @@ import * as m from "../../custom_components/family_tasks/frontend/model.js";
 
 const task = (n, extra = {}) => ({
   id: `t${n}`, number: n, title: `Sache ${n}`, type: "task", status: "offen", completed: false, completed_at: null,
-  assignees: [], tags: [], visibility: "familie", due_date: null, follow_up: null, priority: 0, ...extra,
+  assignees: [], tags: [], visibility: "alle", due_date: null, follow_up: null, priority: 0, ...extra,
 });
 const none = m.savedFilter(null, { id: "board", layout: "board", builtin: true });
 const ids = (list) => list.map((t) => t.number);

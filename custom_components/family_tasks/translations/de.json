@@ -4,27 +4,16 @@
     "step": {
       "user": {
         "title": "Familienaufgaben",
-        "description": "Welche Konten gehören zur Familie, welche davon sind die Eltern?",
+        "description": "Welche Konten machen mit? Später änderst du das und legst Teams an unter «Aufgaben», «Einstellungen».",
         "data": {
-          "members": "Familie",
-          "parents": "Eltern"
-        }
-      },
-      "reconfigure": {
-        "title": "Familienaufgaben",
-        "description": "Welche Konten gehören zur Familie, welche davon sind die Eltern?",
-        "data": {
-          "members": "Familie",
-          "parents": "Eltern"
+          "members": "Mitmachende"
         }
       }
     },
     "error": {
-      "members": "Mindestens ein Konto wählen",
-      "parents": "Eltern müssen auch bei Familie gewählt sein"
+      "members": "Wähle mindestens ein Konto"
     },
     "abort": {
-      "reconfigure_successful": "Konten gespeichert",
       "single_instance_allowed": "Familienaufgaben"
     }
   }

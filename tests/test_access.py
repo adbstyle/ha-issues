@@ -61,12 +61,17 @@ def board(entry) -> Board:
     return entry.runtime_data
 
 
+def team(board) -> str:
+    """Die Sichtbarkeit des Teams «Eltern», das aus der Einrichtung entsteht."""
+    return next(f"team:{t['id']}" for t in board.teams.values() if t["name"] == "Eltern")
+
+
 @pytest.fixture
 async def tasks(board, users):
     """Je eine Aufgabe pro Sichtbarkeit, erstellt vom Admin, plus eine private des Kindes."""
     out = {}
-    for vis in ("privat", "eltern", "familie"):
-        out[vis] = (await board.add(users["merlin"], {"title": f"{SECRET} {vis}", "visibility": vis}))["id"]
+    for key, vis in (("privat", "privat"), ("eltern", team(board)), ("familie", "alle")):
+        out[key] = (await board.add(users["merlin"], {"title": f"{SECRET} {key}", "visibility": vis}))["id"]
     out["kind_privat"] = (await board.add(users["kind"], {"title": "Kind geheim", "visibility": "privat"}))["id"]
     return out
 
@@ -138,16 +143,23 @@ async def test_invisible_is_not_found_for_every_write(board, users, tasks):
         board.task(users["merlin"], tasks["kind_privat"])
 
 
-async def test_defaults(board, users):
-    assert (await board.add(users["morgana"], {"title": "a"}))["visibility"] == "eltern"
-    assert (await board.add(users["kind"], {"title": "b"}))["visibility"] == "familie"
+async def test_default_is_the_last_choice(board, users):
+    morgana, kind = users["morgana"], users["kind"]
+    assert board.me(morgana)["default_visibility"] == "alle"
+    await board.add(morgana, {"title": "a", "visibility": team(board)})
+    assert (await board.add(morgana, {"title": "b"}))["visibility"] == team(board)
+    # Die Wahl einer Person ändert nichts für die andere.
+    assert (await board.add(kind, {"title": "c"}))["visibility"] == "alle"
+    # Gilt die letzte Wahl nicht mehr, ist der Vorschlag «privat».
+    await board.delete_team(users["merlin"], team(board).removeprefix("team:"))
+    assert board.me(morgana)["default_visibility"] == "privat"
 
 
 async def test_only_creator_changes_visibility(board, users, tasks):
     with pytest.raises(Denied):
-        await board.update(users["morgana"], tasks["familie"], {"visibility": "eltern"})
+        await board.update(users["morgana"], tasks["familie"], {"visibility": team(board)})
     # Gleicher Wert zählt nicht als Änderung.
-    await board.update(users["morgana"], tasks["familie"], {"visibility": "familie", "title": "neu"})
+    await board.update(users["morgana"], tasks["familie"], {"visibility": "alle", "title": "neu"})
     assert (await board.update(users["merlin"], tasks["familie"], {"visibility": "privat"}))["visibility"] == "privat"
 
 
@@ -159,14 +171,15 @@ async def test_assignees_must_see_the_task(board, users, tasks):
         await board.add(users["merlin"], {"title": "x", "assignees": [users["gast"].id]})
     await board.update(users["merlin"], tasks["familie"], {"assignees": [kind, morgana]})
     with pytest.raises(Invalid):
-        await board.update(users["merlin"], tasks["familie"], {"visibility": "eltern"})
-    assert board.task(users["kind"], tasks["familie"])["visibility"] == "familie"
+        await board.update(users["merlin"], tasks["familie"], {"visibility": team(board)})
+    assert board.task(users["kind"], tasks["familie"])["visibility"] == "alle"
 
 
-async def test_delete_rights(board, users, tasks):
-    with pytest.raises(Denied):
-        await board.delete(users["kind"], tasks["familie"])
-    await board.delete(users["morgana"], tasks["familie"])
+async def test_only_the_creator_deletes(board, users, tasks):
+    for name in ("kind", "morgana"):
+        with pytest.raises(Denied):
+            await board.delete(users[name], tasks["familie"])
+    await board.delete(users["merlin"], tasks["familie"])
     await board.delete(users["kind"], tasks["kind_privat"])
 
 
@@ -221,7 +234,7 @@ async def test_comments(hass, board, users, tasks, hass_ws_client):
 
 @pytest.mark.parametrize("bad", [
     {"due_date": "2027-02-30"}, {"due_time": "25:00"}, {"priority": 9}, {"title": "  "},
-    {"visibility": "alle"}, {"status": "irgendwo"}, {"created_by": "x"}, {f"{SECRET}": 1},
+    {"visibility": "familie"}, {"visibility": "team:gibtsnicht"}, {"status": "irgendwo"}, {"created_by": "x"}, {f"{SECRET}": 1},
 ])
 async def test_invalid_input_does_not_echo_values(board, users, tasks, bad):
     with pytest.raises(Invalid) as err:
@@ -277,7 +290,7 @@ async def test_websocket_push_is_filtered(hass, board, users, tasks, hass_ws_cli
     event = (await client.receive_json())["event"]
     assert _keys(tasks, event["tasks"]) == SEES["kind"]
     # Wird eine Aufgabe zurückgezogen, verschwindet sie beim Kind.
-    await board.update(users["merlin"], tasks["familie"], {"visibility": "eltern"})
+    await board.update(users["merlin"], tasks["familie"], {"visibility": team(board)})
     event = (await client.receive_json())["event"]
     assert _keys(tasks, event["tasks"]) == {"kind_privat"}
 
@@ -293,7 +306,7 @@ async def test_websocket_writes(hass, entry, users, tasks, hass_ws_client):
         ("subtask/delete", {"task_id": hidden, "subtask_id": "x"}),
     ):
         assert (await _send(kind, type_, **data))["error"]["code"] == "not_found", type_
-    assert (await _send(kind, "add", data={"title": "Vom Kind"}))["result"]["visibility"] == "familie"
+    assert (await _send(kind, "add", data={"title": "Vom Kind"}))["result"]["visibility"] == "privat"  # die letzte Wahl des Kindes
     gast = await _ws(hass, hass_ws_client, users["gast"])
     for type_, data in (
         ("add", {"data": {"title": "x"}}), ("ai_access", {"enabled": True}),
@@ -424,14 +437,14 @@ async def test_panel_is_for_everyone_and_removed_on_unload(hass, entry):
 
 async def test_config_flow(hass, users):
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    bad = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"members": [users["merlin"].id], "parents": [users["morgana"].id]}
-    )
-    assert bad["errors"] == {"parents": "parents"}
+    bad = await hass.config_entries.flow.async_configure(result["flow_id"], {"members": []})
+    assert bad["errors"] == {"members": "members"}
     ok = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"members": [users["merlin"].id, users["kind"].id], "parents": [users["merlin"].id]}
+        result["flow_id"], {"members": [users["merlin"].id, users["kind"].id]}
     )
     assert ok["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert ok["result"].runtime_data.teams == {}
 
 
 async def test_channels(board, users):
@@ -491,7 +504,7 @@ async def test_reopen_keeps_hidden_follow_up(board, users):
     merlin, kind = users["merlin"], users["kind"]
     task = await board.add(merlin, {"title": SECRET, "visibility": "privat", "repeat": {"every": 1, "unit": "week"}})
     await board.update(merlin, task["id"], {"completed": True})
-    await board.update(merlin, task["id"], {"visibility": "familie"})
+    await board.update(merlin, task["id"], {"visibility": "alle"})
     await board.update(kind, task["id"], {"completed": False})
     assert len(board.tasks(merlin)) == 2
 
@@ -505,7 +518,7 @@ async def test_reminder_recipients(hass, board, users, caplog):
 
     hass.services.async_register("notify", "mobile_app_kristall", broken)
     now = dt_util.utcnow()
-    task = {"title": SECRET, "visibility": "familie", "remind": 0, "due_date": dt_util.as_local(now).date().isoformat(), "due_time": "00:00"}
+    task = {"title": SECRET, "visibility": "alle", "remind": 0, "due_date": dt_util.as_local(now).date().isoformat(), "due_time": "00:00"}
     await board.add(users["merlin"], {**task, "assignees": [users["merlin"].id, users["morgana"].id]})
     await async_send_reminders(hass, board, now)
     await hass.async_block_till_done()
@@ -522,7 +535,7 @@ async def test_reminder_recipients(hass, board, users, caplog):
 async def test_stale_assignee_is_dropped(board, users):
     merlin, morgana = users["merlin"], users["morgana"]
     task = await board.add(merlin, {"title": "Kessel", "assignees": [morgana.id]})
-    board.parents.discard(morgana.id)
+    board.members.discard(morgana.id)
     done = await board.update(merlin, task["id"], {"assignees": [morgana.id, merlin.id]})
     assert done["assignees"] == [merlin.id]
 
@@ -534,12 +547,11 @@ async def test_moved_date_moves_the_repeat_day(board, users):
     moved = await board.update(merlin, task["id"], {"due_date": "2030-02-10"})
     assert "day" not in moved["repeat"]
 
-async def test_ai_access_ends_with_membership(hass, board, users):
+async def test_ai_access_ends_with_membership(board, users):
     await board.set_ai_access(users["kind"], True)
-    for members in (["merlin"], ["merlin", "kind"]):
-        again = Board(hass, [users[n].id for n in members], [users["merlin"].id])
-        await again.async_load()
-    assert again.me(users["kind"])["ai_access"] is False
+    await board.set_members(users["merlin"], [users["merlin"].id], {})
+    await board.set_members(users["merlin"], [users["merlin"].id, users["kind"].id], {})
+    assert board.me(users["kind"])["ai_access"] is False
 
 async def test_mcp_rejects_odd_params(hass, board, users, hass_client, hass_access_token):
     client = await hass_client()
@@ -577,7 +589,7 @@ async def test_reminders_reach_only_allowed_devices_once(hass, board, users):
         MockConfigEntry(domain="mobile_app", data={"user_id": users[name].id, "device_name": f"Handy {name}"}).add_to_hass(hass)
         calls[name] = async_mock_service(hass, "notify", f"mobile_app_handy_{name}")
     base = {"due_date": "2027-01-10", "due_time": "12:00", "remind": 60}
-    await board.add(users["merlin"], {**base, "title": "Eltern-Sache", "visibility": "eltern",
+    await board.add(users["merlin"], {**base, "title": "Eltern-Sache", "visibility": team(board),
                                       "assignees": [users["morgana"].id]})
     await board.add(users["kind"], {**base, "title": "Geheim", "visibility": "privat"})
     zone = dt_util.get_default_time_zone()
@@ -648,7 +660,7 @@ async def test_link_replaced_and_removed_with_task(board, users, tasks):
 
 async def test_blocked_task_shows_who_blocks_it(board, users, tasks):
     family, private = tasks["familie"], tasks["privat"]
-    other = (await board.add(users["merlin"], {"title": "Ziel", "visibility": "familie"}))["id"]
+    other = (await board.add(users["merlin"], {"title": "Ziel", "visibility": "alle"}))["id"]
     await board.add_link(users["merlin"], private, other, "blockiert")
     await board.add_link(users["merlin"], family, other, "blockiert")
     assert {l["id"] for l in board.task(users["merlin"], other)["links"]} == {private, family}
@@ -871,3 +883,173 @@ async def test_views_over_websocket(hass, entry, users, hass_ws_client):
     assert (await _send(client, "view/rename", view_id=view_id, name="Neu"))["success"]
     assert (await _send(client, "view/delete", view_id=view_id))["success"]
     assert not (await _send(client, "view/delete", view_id=view_id))["success"]
+
+
+# ---------- Mitmachende und Teams ----------
+def _old_data(users, **extra):
+    """Ablage, wie 0.9 sie geschrieben hat."""
+    def task(number, vis, **more):
+        return {"id": f"t{number}", "number": number, "type": "task", "title": f"Alt {number}", "visibility": vis,
+                "created_by": users["merlin"].id, "created_at": "2026-01-01", "completed": False,
+                "assignees": [], "subtasks": [], "history": [], "tags": [], **more}
+
+    return {
+        "tasks": {
+            "t1": task(1, "privat"),
+            "t2": task(2, "eltern", history=[{"action": "changed", "field": "visibility", "from": "familie", "to": "eltern"}]),
+            "t3": task(3, "familie"),
+        },
+        "next_number": 4,
+        "views": {users["merlin"].id: {
+            "defaults": {"board": {"vis": ["eltern", "privat"]}},
+            "own": [{"id": "v", "name": "Alt", "layout": "list", "filter": {"vis": ["familie"]}}],
+        }},
+        **extra,
+    }
+
+
+async def test_upgrade_keeps_who_sees_what(hass, users, entry, hass_storage):
+    merlin, morgana, kind = (users[n].id for n in ("merlin", "morgana", "kind"))
+    hass_storage[DOMAIN] = {"version": 1, "key": DOMAIN, "data": _old_data(users)}
+    board = Board(hass, [merlin, morgana, kind], [merlin, morgana])
+    await board.async_load()
+    (team_,) = board.teams.values()
+    parents = f"team:{team_['id']}"
+    assert team_["name"] == "Eltern" and set(team_["members"]) == {merlin, morgana}
+    for name, numbers in (("merlin", [1, 2, 3]), ("morgana", [2, 3]), ("kind", [3])):
+        assert sorted(t["number"] for t in board.tasks(users[name])) == numbers, name
+    seen = {t["number"]: t for t in board.tasks(users["merlin"])}
+    assert [seen[n]["visibility"] for n in (1, 2, 3)] == ["privat", parents, "alle"]
+    assert (seen[2]["history"][0]["from"], seen[2]["history"][0]["to"]) == ("alle", parents)
+    views = board.views(users["merlin"])
+    assert views["defaults"]["board"]["vis"] == [parents, "privat"] and views["own"][0]["filter"]["vis"] == ["alle"]
+    backup = hass_storage[f"{DOMAIN}.backup_pre_teams"]["data"]
+    assert backup["tasks"]["t2"]["visibility"] == "eltern" and backup["tasks"]["t2"]["history"][0]["to"] == "eltern"
+    assert backup["views"][merlin]["defaults"]["board"]["vis"] == ["eltern", "privat"]
+    # Zweites Laden ändert nichts mehr, auch wenn die Einrichtung anderes sagt.
+    again = Board(hass, [kind], [])
+    await again.async_load()
+    assert again.members == {merlin, morgana, kind} and again.teams == board.teams
+
+
+async def test_settings_are_for_admins_only(board, users):
+    for user in (None, users["morgana"], users["kind"]):
+        with pytest.raises(Denied):
+            await board.settings(user)
+        with pytest.raises(Denied):
+            await board.set_members(user, [users["morgana"].id], {})
+        with pytest.raises(Denied):
+            await board.save_team(user, "Neu", [])
+        with pytest.raises(Denied):
+            await board.delete_team(user, team(board).removeprefix("team:"))
+    seen = await board.settings(users["merlin"])
+    assert [(u["name"], u["member"]) for u in seen["users"]] == [
+        ("gast", False), ("kind", True), ("merlin", True), ("morgana", True),
+    ]
+
+
+async def test_admin_outside_manages_but_sees_nothing(board, users, tasks):
+    merlin, morgana, kind = (users[n].id for n in ("merlin", "morgana", "kind"))
+    await board.set_members(users["merlin"], [morgana, kind], {merlin: morgana})
+    with pytest.raises(Denied):
+        board.tasks(users["merlin"])
+    assert (await board.settings(users["merlin"]))["teams"][0]["members"] == [morgana]
+    assert await board.save_team(users["merlin"], "Garten", [kind])
+
+
+async def test_leaving_hands_over_shared_issues(board, users, tasks):
+    merlin, morgana, kind = (users[n].id for n in ("merlin", "morgana", "kind"))
+    await board.update(users["merlin"], tasks["familie"], {"assignees": [merlin, kind]})
+    for successors in ({}, {merlin: merlin}, {merlin: users["gast"].id}):
+        with pytest.raises(Invalid):
+            await board.set_members(users["merlin"], [morgana, kind], successors)
+    assert board.task(users["merlin"], tasks["privat"])
+    await board.set_members(users["merlin"], [morgana, kind], {merlin: morgana})
+    shared = board.task(users["morgana"], tasks["familie"])
+    assert shared["created_by"] == morgana and shared["assignees"] == [kind]
+    assert board.task(users["morgana"], tasks["eltern"])["created_by"] == morgana
+    # Private Issues bleiben gespeichert, ohne dass sie jemand sieht.
+    assert tasks["privat"] in board._tasks
+    for name in ("morgana", "kind"):
+        assert tasks["privat"] not in {t["id"] for t in board.tasks(users[name])}
+
+
+async def test_teams_decide_who_sees(board, users, tasks):
+    merlin, morgana, kind = (users[n].id for n in ("merlin", "morgana", "kind"))
+    garden = await board.save_team(users["merlin"], " Garten ", [merlin, kind])
+    vis = f"team:{garden['id']}"
+    assert garden["name"] == "Garten"
+    for name, members in (("garten", [merlin]), ("Alle", [merlin]), ("", []), ("Fremd", [users["gast"].id])):
+        with pytest.raises(Invalid):
+            await board.save_team(users["merlin"], name, members)
+    with pytest.raises(Invalid):
+        await board.add(users["morgana"], {"title": "x", "visibility": vis})
+    task = await board.add(users["kind"], {"title": "Beet", "visibility": vis, "assignees": [merlin, kind]})
+    with pytest.raises(NotFound):
+        board.task(users["morgana"], task["id"])
+    # Wer aus dem Team fällt, sieht nichts mehr und ist nicht mehr zuständig.
+    await board.save_team(users["merlin"], "Garten", [kind], garden["id"])
+    assert board.task(users["kind"], task["id"])["assignees"] == [kind]
+    with pytest.raises(NotFound):
+        board.task(users["merlin"], task["id"])
+    # Wer es erstellt hat, sieht es auch ausserhalb des Teams.
+    await board.save_team(users["merlin"], "Garten", [morgana], garden["id"])
+    assert board.task(users["kind"], task["id"])
+    assert board.task(users["morgana"], task["id"])["assignees"] == [kind]
+
+
+async def test_deleted_team_leaves_private_issues(board, users, tasks):
+    merlin, morgana = users["merlin"].id, users["morgana"].id
+    gone = team(board)
+    await board.update(users["merlin"], tasks["eltern"], {"assignees": [merlin, morgana]})
+    await board.save_view(users["morgana"], "board", {"vis": [gone, "alle"]})
+    await board.delete_team(users["merlin"], gone.removeprefix("team:"))
+    task = board.task(users["merlin"], tasks["eltern"])
+    assert task["visibility"] == "privat" and task["assignees"] == [merlin]
+    with pytest.raises(NotFound):
+        board.task(users["morgana"], tasks["eltern"])
+    assert board.views(users["morgana"])["defaults"]["board"]["vis"] == ["alle"]
+
+
+async def test_settings_over_websocket(hass, entry, board, users, hass_ws_client):
+    admin = await _ws(hass, hass_ws_client, users["merlin"])
+    kind = await _ws(hass, hass_ws_client, users["kind"])
+    for type_, data in (
+        ("settings/get", {}), ("settings/members", {"members": [users["kind"].id]}),
+        ("settings/team/save", {"name": "x", "members": []}), ("settings/team/delete", {"team_id": "x"}),
+    ):
+        assert (await _send(kind, type_, **data))["error"]["code"] == "unauthorized", type_
+    saved = (await _send(admin, "settings/team/save", name="Garten", members=[users["kind"].id]))["result"]
+    assert (await _send(admin, "settings/get"))["success"]
+    await _send(kind, "subscribe")
+    assert [t["name"] for t in (await kind.receive_json())["event"]["teams"]] == ["Eltern", "Garten"]
+    assert (await _send(admin, "settings/team/delete", team_id=saved["id"]))["success"]
+
+
+async def test_assistant_names_teams(hass, board, users, tasks):
+    await board.set_ai_access(users["morgana"], True)
+    api = await llm.async_get_api(hass, DOMAIN, _context(users["morgana"]))
+    assert "Teams you are in: Eltern." in api.api_prompt
+
+    async def call(name, **args):
+        return (await api.async_call_tool(llm.ToolInput(f"{DOMAIN}__{name}", args))).data["result"]
+
+    assert (await call("get_task", task_id=tasks["eltern"]))["visibility"] == "Eltern"
+    added = await call("add_task", title="Per KI", visibility="eltern")
+    assert added["visibility"] == "Eltern"
+    assert board.task(users["merlin"], added["id"])["visibility"] == team(board)
+    with pytest.raises(Invalid):
+        await call("add_task", title="x", visibility="Unbekannt")
+
+
+async def test_import_rights_and_old_names(board, users, hass):
+    for name in ("morgana", "kind"):
+        with pytest.raises(Denied):
+            await board.import_tasks(users[name], [])
+    await board.import_tasks(users["merlin"], [
+        {"source": key, "fields": {"title": key, **({"visibility": vis} if vis else {})}}
+        for key, vis in (("a", "familie"), ("b", "eltern"), ("c", None))
+    ])
+    assert {t["title"]: t["visibility"] for t in board.tasks(users["merlin"])} == {
+        "a": "alle", "b": team(board), "c": "privat",
+    }

@@ -1,7 +1,8 @@
 """Aufgaben, Speicher und die einzige Rechteprüfung.
 
 Jeder Zugriff (Oberfläche, LLM-API, MCP) geht durch `Board`. `_gate` entscheidet,
-wer überhaupt herein darf, `_visible` wer welche Aufgabe sieht. Es gibt keine
+wer überhaupt herein darf, `_visible` wer welche Aufgabe sieht, `_admin` wer
+Mitmachende und Teams verwaltet. Es gibt keine
 Entitäten, Events oder Logmeldungen mit Aufgabeninhalten.
 """
 
@@ -22,7 +23,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import views
-from .const import DOMAIN, FAMILY, IDEA_TAGS, PARENTS, PRIVATE, STATUSES, TYPES, VISIBILITIES
+from .const import DOMAIN, EVERYONE, IDEA_TAGS, PRIVATE, STATUSES, TEAM, TYPES, VISIBILITY_PATTERN
 from .i18n import pick
 
 STORAGE_VERSION = 1
@@ -31,6 +32,9 @@ MAX_SUBTASKS = 50
 MAX_HISTORY = 200
 MAX_COMMENTS = 200
 MAX_LINKS = 30
+MAX_TEAMS = 30
+# So dürfen Teams nicht heissen: Die Namen meinen schon eine Sichtbarkeit.
+RESERVED = ("privat", "private", "alle", "all", "everyone")
 LINK_TYPES = ("blockiert", "haengt")
 UNITS = ("day", "week", "month", "year")
 # Ohne Uhrzeit erinnert die Integration am Fälligkeitstag um 9 Uhr.
@@ -126,7 +130,7 @@ FIELDS = vol.Schema(
         "channels": vol.All([_text(150, required=True)], vol.Length(max=20)),
         "tags": vol.All([vol.All(_text(50, required=True), str.lower)], vol.Length(max=20)),
         "assignees": vol.All([str], vol.Length(max=10)),
-        "visibility": vol.In(VISIBILITIES),
+        "visibility": vol.All(str, vol.Match(rf"^(?:{VISIBILITY_PATTERN})$")),
         "completed": bool,
         "status": vol.In(STATUSES),
         "repeat": _repeat,
@@ -217,12 +221,15 @@ def _now() -> str:
 
 
 class Board:
-    """Die eine Familienliste."""
+    """Die eine Liste."""
 
     def __init__(self, hass: HomeAssistant, members: list[str], parents: list[str]) -> None:
         self.hass = hass
-        self.members = set(members)
-        self.parents = set(parents) & self.members
+        # Aus der Einrichtung; gelten nur, bis die Einstellungen einmal gespeichert sind.
+        self._initial = (list(members), list(parents))
+        self.members: set[str] = set()
+        self.teams: dict[str, dict[str, Any]] = {}
+        self._last_visibility: dict[str, str] = {}
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, DOMAIN, private=True, atomic_writes=True
         )
@@ -236,9 +243,16 @@ class Board:
 
     async def async_load(self) -> None:
         data = await self._store.async_load() or {}
+        stored_tasks = data.get("tasks", {})
+        # Vor jeder Umstellung den alten Stand einmal unverändert ablegen.
+        if any("type" not in t for t in stored_tasks.values()):
+            await self._async_keep(data, "backup_pre_types")
+        if stored_tasks and "settings" not in data:
+            await self._async_keep(data, "backup_pre_teams")
+
         self._tasks = {
             key: {"status": "offen", "comments": [], "repeat": None, "remind": None, "channels": [], "links": [], **task}
-            for key, task in data.get("tasks", {}).items()
+            for key, task in stored_tasks.items()
         }
         unnumbered = sorted(
             (t for t in self._tasks.values() if "number" not in t),
@@ -251,22 +265,59 @@ class Board:
         for task in unnumbered:
             task["number"] = self._take_number()
         untyped = [t for t in self._tasks.values() if "type" not in t]
-        if untyped:
-            await self._async_keep(data)
         for task in untyped:
             tags = typed({"tags": task.get("tags", [])})
             task.update({"type": "task", **tags})
-        self._views = {u: v for u, v in data.get("views", {}).items() if u in self.members}
+
+        self._views = dict(data.get("views", {}))
+        upgraded = "settings" not in data
+        if upgraded:
+            self._adopt_settings()
+        else:
+            self.members = set(data["settings"]["members"])
+            self.teams = {t["id"]: t for t in data["settings"]["teams"]}
+        self._views = {u: v for u, v in self._views.items() if u in self.members}
+        self._last_visibility = {
+            u: v for u, v in data.get("last_visibility", {}).items() if u in self.members
+        }
         stored = set(data.get("ai_users", []))
         self._ai_users = stored & self.members
-        # Wer aus der Familie genommen wird, verliert die KI-Freigabe auch für später.
-        if unnumbered or untyped or self._ai_users != stored or len(self._views) != len(data.get("views", {})):
+        # Wer nicht mehr mitmacht, verliert die KI-Freigabe auch für später.
+        if (
+            upgraded or unnumbered or untyped or self._ai_users != stored
+            or len(self._views) != len(data.get("views", {}))
+        ):
             await self._async_save()
 
-    async def _async_keep(self, data: dict[str, Any]) -> None:
-        """Vor der Umstellung auf Typen den alten Stand einmal unverändert ablegen."""
+    def _adopt_settings(self) -> None:
+        """Bis 0.9: feste Stufen «eltern» und «familie». Danach sieht niemand mehr oder weniger.
+
+        Die Eltern werden zum Team, «familie» heisst «alle», auch im Verlauf und in
+        gespeicherten Filtern.
+        """
+        members, parents = self._initial
+        self.members = set(members)
+        parents = sorted(set(parents) & self.members)
+        renamed = {"familie": EVERYONE, "eltern": PRIVATE}
+        if parents:
+            team = {"id": uuid4().hex, "name": pick(self.hass, "Eltern", "Parents"), "members": parents}
+            self.teams = {team["id"]: team}
+            renamed["eltern"] = TEAM + team["id"]
+        for task in self._tasks.values():
+            if "visibility" in task:
+                task["visibility"] = renamed.get(task["visibility"], task["visibility"])
+            for entry in task.get("history", []):
+                if entry.get("field") == "visibility":
+                    for side in ("from", "to"):
+                        entry[side] = renamed.get(entry.get(side), entry.get(side))
+        for state in self._views.values():
+            for filters in [*state.get("defaults", {}).values(), *(v["filter"] for v in state.get("own", []))]:
+                if "vis" in filters:
+                    filters["vis"] = [renamed.get(v, v) for v in filters["vis"]]
+
+    async def _async_keep(self, data: dict[str, Any], label: str) -> None:
         backup: Store[dict[str, Any]] = Store(
-            self.hass, STORAGE_VERSION, f"{DOMAIN}.backup_pre_types", private=True, atomic_writes=True
+            self.hass, STORAGE_VERSION, f"{DOMAIN}.{label}", private=True, atomic_writes=True
         )
         if await backup.async_load() is None:
             await backup.async_save(data)
@@ -275,6 +326,8 @@ class Board:
         return {
             "tasks": self._tasks, "ai_users": sorted(self._ai_users),
             "next_number": self._next_number, "views": self._views,
+            "settings": {"members": sorted(self.members), "teams": list(self.teams.values())},
+            "last_visibility": self._last_visibility,
         }
 
     async def _async_save(self) -> None:
@@ -320,9 +373,26 @@ class Board:
             return False
         if task["created_by"] == uid:
             return True
-        if task["visibility"] == FAMILY:
+        if task["visibility"] == EVERYONE:
             return True
-        return task["visibility"] == PARENTS and uid in self.parents
+        return uid in self._team_members(task["visibility"])
+
+    def _team_members(self, visibility: str) -> list[str]:
+        team = self.teams.get(visibility.removeprefix(TEAM)) if visibility.startswith(TEAM) else None
+        return team["members"] if team else []
+
+    def _choosable(self, uid: str, visibility: str) -> bool:
+        """Wählen lässt sich privat, alle und jedes Team, in dem man selbst ist."""
+        return visibility in (PRIVATE, EVERYONE) or uid in self._team_members(visibility)
+
+    def _check_choice(self, uid: str, visibility: str) -> None:
+        if not self._choosable(uid, visibility):
+            raise Invalid("Dieses Team steht dir nicht zur Wahl")
+
+    def _default_visibility(self, uid: str) -> str:
+        """Die zuletzt gewählte; gilt sie nicht mehr, lieber zu eng als zu weit."""
+        last = self._last_visibility.get(uid, EVERYONE)
+        return last if self._choosable(uid, last) else PRIVATE
 
     def _find(self, uid: str, task_id: str) -> dict[str, Any]:
         task = self._tasks.get(task_id)
@@ -369,7 +439,7 @@ class Board:
     async def people(self, user: User | None, ai: bool = False) -> list[dict[str, Any]]:
         self._gate(user, ai)
         return [
-            {"id": u.id, "name": u.name or "?", "parent": u.id in self.parents}
+            {"id": u.id, "name": u.name or "?"}
             for u in await self.hass.auth.async_get_users()
             if u.id in self.members and u.is_active
         ]
@@ -378,10 +448,14 @@ class Board:
         uid = self._gate(user, ai)
         return {
             "id": uid,
-            "parent": uid in self.parents,
             "ai_access": uid in self._ai_users,
-            "default_visibility": PARENTS if uid in self.parents else FAMILY,
+            "default_visibility": self._default_visibility(uid),
         }
+
+    def team_list(self, user: User | None, ai: bool = False) -> list[dict[str, Any]]:
+        """Alle Teams mit Namen und Mitgliedern, für jede mitmachende Person."""
+        self._gate(user, ai)
+        return sorted(deepcopy(list(self.teams.values())), key=lambda t: t["name"].lower())
 
     # ---------- Schreiben ----------
     async def add(
@@ -393,9 +467,11 @@ class Board:
             raise Invalid("Ungültig: title")
         if len(self._tasks) >= MAX_TASKS:
             raise Invalid("Zu viele Issues")
+        if "visibility" in fields:
+            self._check_choice(uid, fields["visibility"])
         task = {
             **deepcopy(DEFAULTS),
-            "visibility": PARENTS if uid in self.parents else FAMILY,
+            "visibility": self._default_visibility(uid),
             **fields,
             "id": uuid4().hex,
             "number": self._take_number(),
@@ -409,6 +485,9 @@ class Board:
         self._check_assignees(task)
         self._log(task, uid, "created")
         self._tasks[task["id"]] = task
+        # Die eigene Wahl wird beim nächsten Erfassen wieder vorgeschlagen.
+        if not ai and "visibility" in fields:
+            self._last_visibility[uid] = fields["visibility"]
         # Schon erledigt angelegt: die Wiederholung läuft trotzdem weiter.
         if task["completed"] and task["repeat"]:
             self._spawn_next(task, uid)
@@ -430,9 +509,11 @@ class Board:
         changed = {k: v for k, v in changes.items() if old[k] != v}
         if "visibility" in changed and old["created_by"] != uid:
             raise Denied("Nur wer das Issue erstellt hat, ändert die Sichtbarkeit")
+        if "visibility" in changed:
+            self._check_choice(uid, changed["visibility"])
         new = {**deepcopy(old), **changed}
         if "assignees" in changed or "visibility" in changed:
-            # Wer die Aufgabe schon vorher nicht mehr sah (aus der Familie genommen), fällt still weg.
+            # Wer die Aufgabe schon vorher nicht mehr sah, fällt still weg.
             new["assignees"] = [
                 a for a in new["assignees"] if a not in old["assignees"] or self._visible(old, a)
             ]
@@ -508,8 +589,9 @@ class Board:
     async def import_tasks(self, user: User | None, records: list[dict[str, Any]]) -> dict[str, int]:
         """Aufgaben aus einer anderen Ablage. Gleiche `source` wird übersprungen, nie überschrieben."""
         uid = self._gate(user, ai=False)
-        if uid not in self.parents or not user.is_admin:
-            raise Denied("Importieren dürfen nur Eltern mit Administratorrecht")
+        if not user.is_admin:
+            raise Denied("Importieren dürfen nur Administratoren")
+        by_name = {t["name"].lower(): TEAM + t["id"] for t in self.teams.values()}
         known = {t.get("source") for t in self._tasks.values()}
         new: dict[str, dict[str, Any]] = {}
         skipped = 0
@@ -523,13 +605,19 @@ class Board:
                 skipped += 1
                 continue
             known.add(item["source"])
-            fields = _validate(typed(item["fields"]))
+            raw = dict(item["fields"])
+            if isinstance(vis := raw.get("visibility"), str):
+                # Ältere Ablagen kennen «familie»; Teams dürfen beim Namen genannt werden.
+                raw["visibility"] = EVERYONE if vis == "familie" else by_name.get(vis.lower(), vis)
+            fields = _validate(typed(raw))
+            if (vis := fields.get("visibility", "")).startswith(TEAM) and vis.removeprefix(TEAM) not in self.teams:
+                raise Invalid("Ungültig: visibility")
             if not fields.get("title"):
                 raise Invalid("Ungültig: title")
             created = item["created_at"] or _now()
             task = {
                 **deepcopy(DEFAULTS),
-                "visibility": PARENTS,
+                "visibility": PRIVATE,
                 **fields,
                 "id": uuid4().hex,
                 "source": item["source"],
@@ -585,8 +673,8 @@ class Board:
     async def delete(self, user: User | None, task_id: str, ai: bool = False) -> None:
         uid = self._gate(user, ai)
         task = self._find(uid, task_id)
-        if task["created_by"] != uid and uid not in self.parents:
-            raise Denied("Löschen dürfen nur die Erstellerin oder der Ersteller und die Eltern")
+        if task["created_by"] != uid:
+            raise Denied("Nur wer das Issue erstellt hat, löscht es")
         del self._tasks[task_id]
         for other in self._tasks.values():
             other["links"] = [link for link in other["links"] if link["id"] != task_id]
@@ -713,6 +801,117 @@ class Board:
         task["comments"].remove(comment)
         await self._async_changed()
         return self._out(task, uid)
+
+    # ---------- Einstellungen: nur Administratoren, auch ohne selbst mitzumachen ----------
+    def _admin(self, user: User | None) -> str:
+        if user is None or not user.is_active or user.system_generated or not user.is_admin:
+            raise Denied("Die Einstellungen ändern nur Administratoren")
+        return user.id
+
+    async def _accounts(self) -> dict[str, User]:
+        return {u.id: u for u in await self.hass.auth.async_get_users() if not u.system_generated}
+
+    def _has_shared(self, uid: str) -> bool:
+        return any(t["created_by"] == uid and t["visibility"] != PRIVATE for t in self._tasks.values())
+
+    async def settings(self, user: User | None) -> dict[str, Any]:
+        """Konten und Teams. Von Issues verrät es nur, ob jemand geteilte erstellt hat."""
+        self._admin(user)
+        accounts = await self._accounts()
+        users = [
+            {
+                "id": uid,
+                "name": (accounts[uid].name or "?") if uid in accounts else "?",
+                "member": uid in self.members,
+                "shared": uid in self.members and self._has_shared(uid),
+            }
+            for uid in {*self.members, *(u for u, a in accounts.items() if a.is_active)}
+        ]
+        return {
+            "users": sorted(users, key=lambda u: (u["name"].lower(), u["id"])),
+            "teams": sorted(deepcopy(list(self.teams.values())), key=lambda t: t["name"].lower()),
+        }
+
+    async def set_members(
+        self, user: User | None, members: list[str], successors: dict[str, str]
+    ) -> None:
+        """Wer mitmacht. Geteilte Issues abgewählter Personen übernimmt eine gewählte Person.
+
+        Private Issues bleiben gespeichert, ohne dass sie jemand sieht.
+        """
+        admin = self._admin(user)
+        accounts = await self._accounts()
+        chosen = set(members)
+        if not chosen or not chosen <= self.members | {u for u, a in accounts.items() if a.is_active}:
+            raise Invalid("Ungültig: Mitmachende")
+        removed = self.members - chosen
+        for uid in removed:
+            if self._has_shared(uid) and successors.get(uid) not in chosen:
+                raise Invalid("Wer die geteilten Issues übernimmt, ist nicht gewählt")
+        for task in self._tasks.values():
+            if task["created_by"] in removed and task["visibility"] != PRIVATE:
+                task["created_by"] = successors[task["created_by"]]
+                self._log(task, admin, "handed_over", new=task["created_by"])
+        self.members = chosen
+        for team in self.teams.values():
+            team["members"] = [m for m in team["members"] if m in chosen]
+        for gone in removed:
+            self._views.pop(gone, None)
+            self._last_visibility.pop(gone, None)
+            self._ai_users.discard(gone)
+        for task in self._tasks.values():
+            task["assignees"] = [a for a in task["assignees"] if a not in removed and self._visible(task, a)]
+        await self._async_changed()
+
+    async def save_team(
+        self, user: User | None, name: str, members: list[str], team_id: str | None = None
+    ) -> dict[str, Any]:
+        admin = self._admin(user)
+        name = name.strip()
+        others = {t["name"].lower() for t in self.teams.values() if t["id"] != team_id}
+        if not name or len(name) > 50 or name.lower() in RESERVED or name.lower() in others:
+            raise Invalid("Ungültig: Teamname")
+        if not set(members) <= self.members:
+            raise Invalid("In Teams ist nur, wer mitmacht")
+        if team_id is None:
+            if len(self.teams) >= MAX_TEAMS:
+                raise Invalid("Zu viele Teams")
+            team_id = uuid4().hex
+        elif team_id not in self.teams:
+            raise NotFound("Team nicht gefunden")
+        team = {"id": team_id, "name": name, "members": sorted(set(members))}
+        self.teams[team_id] = team
+        self._drop_blind_assignees(admin, TEAM + team_id)
+        await self._async_changed()
+        return deepcopy(team)
+
+    async def delete_team(self, user: User | None, team_id: str) -> None:
+        """Die Issues des Teams werden privat."""
+        admin = self._admin(user)
+        if team_id not in self.teams:
+            raise NotFound("Team nicht gefunden")
+        gone = TEAM + team_id
+        del self.teams[team_id]
+        for task in self._tasks.values():
+            if task["visibility"] == gone:
+                task["visibility"] = PRIVATE
+                self._log(task, admin, "changed", field="visibility", old=gone, new=PRIVATE)
+        self._drop_blind_assignees(admin, PRIVATE)
+        for state in self._views.values():
+            for filters in [*state.get("defaults", {}).values(), *(v["filter"] for v in state.get("own", []))]:
+                if gone in filters.get("vis", []):
+                    filters["vis"].remove(gone)
+        await self._async_changed()
+
+    def _drop_blind_assignees(self, uid: str, visibility: str) -> None:
+        """Zuständig bleibt nur, wer das Issue noch sieht."""
+        for task in self._tasks.values():
+            if task["visibility"] != visibility:
+                continue
+            seeing = [a for a in task["assignees"] if self._visible(task, a)]
+            if seeing != task["assignees"]:
+                self._log(task, uid, "changed", field="assignees", old=task["assignees"], new=seeing)
+                task["assignees"] = seeing
 
     async def set_ai_access(self, user: User | None, enabled: bool) -> None:
         """Jedes Konto schaltet den KI-Zugriff nur für sich selbst."""

@@ -1,4 +1,4 @@
-"""Familienaufgaben: eine Liste, Sichtbarkeit pro Aufgabe."""
+"""Aufgaben: eine Liste, Sichtbarkeit pro Issue."""
 
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -36,7 +36,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: FamilyTasksEntry) -> bool:
-    board = Board(hass, entry.data[CONF_MEMBERS], entry.data[CONF_PARENTS])
+    board = Board(hass, entry.data[CONF_MEMBERS], entry.data.get(CONF_PARENTS, []))
     await board.async_load()
     entry.runtime_data = board
 
