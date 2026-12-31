@@ -1,0 +1,117 @@
+// Reine Logik ohne DOM und ohne Sprache: Filtern, Gruppieren, Ansichten, Ziehen.
+// Tests: tests/js (node --test).
+
+export const TYPES = ["task", "idea"];
+export const COL_KEYS = ["offen", "laufend", "wartet", "fertig"];
+export const PICKS = ["type", "status", "tags", "vis", "due"];
+export const LISTS = ["who", ...PICKS];
+export const ARCHIVE_DAYS = 14;
+export const MAX_TABS = 6;
+// [Kennung, Name, Darstellung]
+export const BUILTINS = [["board", "Board", "board"], ["mine", "Für dich", "mine"], ["plan", "Zeitplan", "plan"], ["list", "Liste", "list"], ["archive", "Archiv", "archive"]];
+
+export const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
+
+export const key = (t) => `I-${t.number}`;
+// Alte Adressen und Nummern mit «AUF-» gelten weiter.
+export const PATH = /^\/family-tasks(?:\/(?:(?:I|AUF)-(\d+))?)?\/?$/i;
+
+export const colOf = (t) => (t.completed ? "fertig" : t.status);
+// Archiviert: vor mehr als 14 Tagen erledigt. Es ändert sich nichts an den Daten.
+export const isArchived = (t) => t.completed && (t.completed_at || "").slice(0, 10) < addDays(-ARCHIVE_DAYS);
+export const nextDate = (t) => [t.follow_up, t.due_date].filter(Boolean).sort()[0] || "9999";
+export const byUrgency = (a, b) => nextDate(a).localeCompare(nextDate(b)) || b.priority - a.priority || a.title.localeCompare(b.title, "de");
+export const byDone = (a, b) => (b.completed_at || "").localeCompare(a.completed_at || "");
+export const byNumber = (a, b) => b.number - a.number;
+
+/** Termin-Fach: late, week, month, later, none; Erledigtes mit Termin: done. */
+export function dueBucket(t) {
+  const next = nextDate(t);
+  if (next === "9999") return "none";
+  if (t.completed) return "done";
+  const today = addDays(0);
+  if ((t.due_date && t.due_date < today) || (t.follow_up && t.follow_up <= today)) return "late";
+  return next <= addDays(7) ? "week" : next <= addDays(30) ? "month" : "later";
+}
+
+export const layoutOf = (views, id) => views.find((v) => v.id === id)?.layout || "board";
+
+/** Eingebaute und eigene Ansichten in der Reihenfolge der Reiter. */
+export function allViews(state, label) {
+  return [...BUILTINS.map(([id, name, layout]) => ({ id, name: label(name), layout, builtin: true })), ...(state?.own || [])];
+}
+
+/** Höchstens sechs Reiter; die offene Ansicht steht immer darunter. */
+export function splitTabs(views, current, max = MAX_TABS) {
+  let shown = views.slice(0, max);
+  const open = views.find((v) => v.id === current);
+  if (open && !shown.includes(open)) shown = [...views.slice(0, max - 1), open];
+  return { shown, more: views.filter((v) => !shown.includes(v)) };
+}
+
+/** Der gespeicherte Standardfilter einer Ansicht, vollständig ausgefüllt. */
+export function savedFilter(state, view) {
+  const stored = (view.builtin ? state?.defaults?.[view.id] : view.filter) || {};
+  const out = { group: view.layout === "mine" || view.layout === "plan" ? "due" : "none" };
+  for (const k of LISTS) out[k] = [...(stored[k] || [])];
+  if (stored.group) out.group = stored.group;
+  return out;
+}
+
+export const sameFilter = (a, b) => a.group === b.group && LISTS.every((k) => [...a[k]].sort().join("\n") === [...b[k]].sort().join("\n"));
+
+// Innerhalb eines Filters gilt «oder», zwischen den Filtern «und».
+export function matches(t, f, query = "") {
+  const q = (query || "").trim().toLowerCase();
+  const bucket = dueBucket(t);
+  return (!f.who.length || f.who.some((w) => (w === "none" ? !t.assignees.length : t.assignees.includes(w))))
+    && (!f.type.length || f.type.includes(t.type))
+    && (!f.status.length || f.status.includes(colOf(t)))
+    && (!f.tags.length || f.tags.some((x) => (x === "" ? !t.tags.length : t.tags.includes(x))))
+    && (!f.vis.length || f.vis.includes(t.visibility))
+    && (!f.due.length || f.due.includes(bucket))
+    && (!q || `${key(t)} auf-${t.number} ${t.title}`.toLowerCase().includes(q));
+}
+
+/** Was eine Darstellung überhaupt zeigt, noch ohne Filter. */
+export function scope(tasks, layout, me) {
+  if (layout === "archive") return tasks.filter(isArchived);
+  if (layout === "mine") return tasks.filter((t) => !t.completed && t.assignees.includes(me));
+  if (layout === "plan") return tasks.filter((t) => !t.completed);
+  return tasks.filter((t) => !isArchived(t));
+}
+
+/** Gruppen mit Inhalt, «ohne» jeweils zuletzt. `people` sind die Konto-IDs in Anzeigereihenfolge. */
+export function groupItems(items, by, people = []) {
+  const keys = {
+    assignee: [...people, "none"],
+    type: TYPES,
+    status: COL_KEYS,
+    due: ["late", "week", "month", "later", "none", "done"],
+  }[by];
+  if (!keys) return [{ key: "", items }];
+  const has = {
+    assignee: (t, k) => (k === "none" ? !t.assignees.some((a) => people.includes(a)) : t.assignees.includes(k)),
+    type: (t, k) => t.type === k,
+    status: (t, k) => colOf(t) === k,
+    due: (t, k) => dueBucket(t) === k,
+  }[by];
+  return keys.map((k) => ({ key: k, items: items.filter((t) => has(t, k)) })).filter((g) => g.items.length);
+}
+
+/**
+ * Was sich beim Ablegen ändert. `from` und `to` sind Swimlanes, `col` die Spalte.
+ * Bei mehreren Zuständigen ersetzt das Ziel nur die Person, aus deren Bahn gezogen wurde.
+ */
+export function dropChanges(t, by, { col, from, to }) {
+  const changes = {};
+  if (col && col !== colOf(t)) Object.assign(changes, col === "fertig" ? { completed: true } : { completed: false, status: col });
+  if (to != null && to !== from) {
+    if (by === "assignee") {
+      const next = to === "none" ? [] : [...new Set([...t.assignees.filter((a) => a !== from), to])];
+      if (next.join() !== t.assignees.join()) changes.assignees = next;
+    } else if (by === "type" && to !== t.type) changes.type = to;
+  }
+  return Object.keys(changes).length ? changes : null;
+}

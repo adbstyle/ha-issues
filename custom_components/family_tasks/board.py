@@ -21,7 +21,9 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, FAMILY, PARENTS, PRIVATE, STATUSES, VISIBILITIES
+from . import views
+from .const import DOMAIN, FAMILY, IDEA_TAGS, PARENTS, PRIVATE, STATUSES, TYPES, VISIBILITIES
+from .i18n import pick
 
 STORAGE_VERSION = 1
 MAX_TASKS = 5000
@@ -114,6 +116,7 @@ def _text(limit: int, required: bool = False) -> vol.All:
 FIELDS = vol.Schema(
     {
         "title": _text(255, required=True),
+        "type": vol.In(TYPES),
         "notes": _text(20000),
         "due_date": _date,
         "due_time": _time,
@@ -133,6 +136,7 @@ FIELDS = vol.Schema(
 
 DEFAULTS: dict[str, Any] = {
     "title": "",
+    "type": "task",
     "notes": "",
     "due_date": None,
     "due_time": None,
@@ -190,6 +194,15 @@ def mentioned(text: str, people: list[dict[str, Any]]) -> list[str]:
     return list(dict.fromkeys(uid for m in found if (uid := names.get(m[1].lower()))))
 
 
+def typed(fields: dict[str, Any]) -> dict[str, Any]:
+    """Aus dem früheren Label «idee» wird der Typ Idea; ein genannter Typ geht vor."""
+    tags = fields.get("tags")
+    if "type" in fields or not isinstance(tags, list):
+        return fields
+    rest = [t for t in tags if str(t).strip().lower() not in IDEA_TAGS]
+    return fields if len(rest) == len(tags) else {**fields, "type": "idea", "tags": rest}
+
+
 def _validate(changes: dict[str, Any]) -> dict[str, Any]:
     try:
         return FIELDS(changes)
@@ -216,6 +229,7 @@ class Board:
         self._tasks: dict[str, dict[str, Any]] = {}
         self._ai_users: set[str] = set()
         self._next_number = 1
+        self._views: dict[str, dict[str, Any]] = {}
         self._listeners: set[Callable[[bool], None]] = set()
         # Verschickt die Meldung zu einer Erwähnung (Nummer, Titel, Absender, Text, Empfänger).
         self.on_mention: Callable[[int, str, str, str, list[str]], None] | None = None
@@ -236,14 +250,32 @@ class Board:
         )
         for task in unnumbered:
             task["number"] = self._take_number()
+        untyped = [t for t in self._tasks.values() if "type" not in t]
+        if untyped:
+            await self._async_keep(data)
+        for task in untyped:
+            tags = typed({"tags": task.get("tags", [])})
+            task.update({"type": "task", **tags})
+        self._views = {u: v for u, v in data.get("views", {}).items() if u in self.members}
         stored = set(data.get("ai_users", []))
         self._ai_users = stored & self.members
         # Wer aus der Familie genommen wird, verliert die KI-Freigabe auch für später.
-        if unnumbered or self._ai_users != stored:
+        if unnumbered or untyped or self._ai_users != stored or len(self._views) != len(data.get("views", {})):
             await self._async_save()
 
+    async def _async_keep(self, data: dict[str, Any]) -> None:
+        """Vor der Umstellung auf Typen den alten Stand einmal unverändert ablegen."""
+        backup: Store[dict[str, Any]] = Store(
+            self.hass, STORAGE_VERSION, f"{DOMAIN}.backup_pre_types", private=True, atomic_writes=True
+        )
+        if await backup.async_load() is None:
+            await backup.async_save(data)
+
     def _data(self) -> dict[str, Any]:
-        return {"tasks": self._tasks, "ai_users": sorted(self._ai_users), "next_number": self._next_number}
+        return {
+            "tasks": self._tasks, "ai_users": sorted(self._ai_users),
+            "next_number": self._next_number, "views": self._views,
+        }
 
     async def _async_save(self) -> None:
         await self._store.async_save(self._data())
@@ -295,7 +327,7 @@ class Board:
     def _find(self, uid: str, task_id: str) -> dict[str, Any]:
         task = self._tasks.get(task_id)
         if task is None or not self._visible(task, uid):
-            raise NotFound("Aufgabe nicht gefunden")
+            raise NotFound("Issue nicht gefunden")
         return task
 
     def _incoming(self) -> dict[str, list[dict[str, str]]]:
@@ -322,7 +354,7 @@ class Board:
 
     def _check_assignees(self, task: dict[str, Any]) -> None:
         if not all(self._visible(task, a) for a in task["assignees"]):
-            raise Invalid("Zuständige müssen die Aufgabe sehen dürfen")
+            raise Invalid("Zuständige müssen das Issue sehen dürfen")
 
     # ---------- Lesen ----------
     def tasks(self, user: User | None, ai: bool = False) -> list[dict[str, Any]]:
@@ -360,7 +392,7 @@ class Board:
         if not fields.get("title"):
             raise Invalid("Ungültig: title")
         if len(self._tasks) >= MAX_TASKS:
-            raise Invalid("Zu viele Aufgaben")
+            raise Invalid("Zu viele Issues")
         task = {
             **deepcopy(DEFAULTS),
             "visibility": PARENTS if uid in self.parents else FAMILY,
@@ -397,7 +429,7 @@ class Board:
                 changes.pop("repeat", None)
         changed = {k: v for k, v in changes.items() if old[k] != v}
         if "visibility" in changed and old["created_by"] != uid:
-            raise Denied("Nur wer die Aufgabe erstellt hat, ändert die Sichtbarkeit")
+            raise Denied("Nur wer das Issue erstellt hat, ändert die Sichtbarkeit")
         new = {**deepcopy(old), **changed}
         if "assignees" in changed or "visibility" in changed:
             # Wer die Aufgabe schon vorher nicht mehr sah (aus der Familie genommen), fällt still weg.
@@ -436,7 +468,7 @@ class Board:
         task = {
             **deepcopy(DEFAULTS),
             **{k: deepcopy(done[k]) for k in (
-                "title", "notes", "due_time", "priority", "tags", "channels", "assignees",
+                "title", "type", "notes", "due_time", "priority", "tags", "channels", "assignees",
                 "visibility", "remind", "created_by",
             )},
             "due_date": due,
@@ -491,7 +523,7 @@ class Board:
                 skipped += 1
                 continue
             known.add(item["source"])
-            fields = _validate(item["fields"])
+            fields = _validate(typed(item["fields"]))
             if not fields.get("title"):
                 raise Invalid("Ungültig: title")
             created = item["created_at"] or _now()
@@ -514,7 +546,7 @@ class Board:
             self._check_assignees(task)
             new[task["id"]] = task
         if len(self._tasks) + len(new) > MAX_TASKS:
-            raise Invalid("Zu viele Aufgaben")
+            raise Invalid("Zu viele Issues")
         if new:
             for task in sorted(new.values(), key=lambda t: t["created_at"]):
                 task["number"] = self._take_number()
@@ -690,6 +722,58 @@ class Board:
         else:
             self._ai_users.discard(uid)
         await self._async_changed()
+
+    # ---------- Ansichten: jede Person nur ihre eigenen ----------
+    def _view_state(self, uid: str) -> dict[str, Any]:
+        stored = self._views.get(uid)
+        return deepcopy(stored) if stored else views.initial(pick(self.hass, "Ideen", "Ideas"))
+
+    def views(self, user: User | None) -> dict[str, Any]:
+        return self._view_state(self._gate(user, ai=False))
+
+    async def _async_views(self, user: User | None, change: Callable[[dict[str, Any]], Any]) -> Any:
+        uid = self._gate(user, ai=False)
+        state = self._view_state(uid)
+        try:
+            result = change(state)
+        except vol.Invalid:
+            raise Invalid("Ungültig: Ansicht") from None
+        self._views[uid] = state
+        await self._async_changed()
+        return result
+
+    @staticmethod
+    def _own_view(state: dict[str, Any], view_id: str) -> dict[str, Any]:
+        if (view := views.own(state, view_id)) is None:
+            raise NotFound("Ansicht nicht gefunden")
+        return view
+
+    async def add_view(
+        self, user: User | None, name: str, layout: str, filters: dict[str, Any]
+    ) -> dict[str, Any]:
+        return await self._async_views(user, lambda s: views.add(s, name, layout, filters))
+
+    async def rename_view(self, user: User | None, view_id: str, name: str) -> None:
+        def change(state: dict[str, Any]) -> None:
+            self._own_view(state, view_id)["name"] = views.NAME(name)
+
+        await self._async_views(user, change)
+
+    async def delete_view(self, user: User | None, view_id: str) -> None:
+        def change(state: dict[str, Any]) -> None:
+            state["own"].remove(self._own_view(state, view_id))
+
+        await self._async_views(user, change)
+
+    async def save_view(self, user: User | None, view_id: str, filters: dict[str, Any]) -> None:
+        """Den Filter als Standard dieser Ansicht speichern."""
+        def change(state: dict[str, Any]) -> None:
+            if view_id in views.BUILTIN:
+                state["defaults"][view_id] = views.FILTER(filters)
+            else:
+                self._own_view(state, view_id)["filter"] = views.FILTER(filters)
+
+        await self._async_views(user, change)
 
     @staticmethod
     def _subtask(task: dict[str, Any], subtask_id: str) -> dict[str, Any]:

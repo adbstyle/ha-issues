@@ -589,7 +589,7 @@ async def test_reminders_reach_only_allowed_devices_once(hass, board, users):
     assert [c.data["title"] for c in calls["kind"]] == ["Geheim"]
     # Die Nachricht öffnet direkt die Aufgabe.
     number = next(t["number"] for t in board.tasks(users["kind"]) if t["title"] == "Geheim")
-    assert calls["kind"][0].data["data"] == {"url": f"/family-tasks/AUF-{number}", "clickAction": f"/family-tasks/AUF-{number}"}
+    assert calls["kind"][0].data["data"] == {"url": f"/family-tasks/I-{number}", "clickAction": f"/family-tasks/I-{number}"}
     assert calls["merlin"] == []
 
 
@@ -710,7 +710,7 @@ async def test_mention_pushes_only_to_who_sees(hass, board, users, tasks, hass_w
     push = sent["kind"][0]
     assert push["title"] == f"{SECRET} familie"
     assert push["message"] == "merlin hat dich erwähnt: @merlin @gast @kind schau bitte"
-    assert push["data"]["url"].startswith("/family-tasks/AUF-")
+    assert push["data"]["url"].startswith("/family-tasks/I-")
 
     # Wer die Aufgabe nicht sieht, bekommt nichts.
     for vis, expected in (("eltern", {"morgana"}), ("privat", set())):
@@ -741,9 +741,9 @@ def test_every_german_text_has_english():
     """Jeder Text, den die Oberfläche übersetzen lässt, steht in i18n.js."""
     front = ROOT / "custom_components/family_tasks/frontend"
     known = set(re.findall(r'^  "((?:[^"\\]|\\.)*)": ', (front / "i18n.js").read_text(), re.M))
-    panel = (front / "family-tasks-panel.js").read_text()
+    panel = "\n".join(p.read_text() for p in sorted(front.glob("*.js")) if p.name != "i18n.js")
     used = set(re.findall(r'\btr\("((?:[^"\\]|\\.)*)"', panel))
-    for table in re.findall(r"^const \w+ = words\((.*?)\);$", panel, re.M | re.S):
+    for table in re.findall(r"^(?:export )?const \w+ = words\((.*?)\);$", panel, re.M | re.S):
         # In Objekten zählen nur die Werte, in Listen jeder Eintrag.
         pattern = r':\s*"([^"]*)"' if table.startswith("{") else r'"([^"]*)"'
         used |= {v for v in re.findall(pattern, table) if v}
@@ -792,3 +792,82 @@ async def test_snapshot_names_the_reachable_address(hass, entry, users, tasks, h
     # Eine selbst eingetragene externe Adresse geht vor.
     hass.config.external_url = "https://haus.example"
     assert await url() == "https://haus.example"
+
+
+# ---------- Issue-Typen ----------
+async def test_ideas_become_their_own_type_with_backup(hass, users, entry, hass_storage):
+    def old(key, tags, **extra):
+        return {"id": key, "number": 1 if key == "a" else 2, "title": key, "visibility": "familie",
+                "created_by": users["merlin"].id, "created_at": "2026-01-01", "completed": False,
+                "assignees": [], "subtasks": [], "history": [], "tags": tags, **extra}
+
+    data = {"tasks": {"a": old("a", ["idee", "garten"]), "b": old("b", ["haus"], completed=True)}, "next_number": 3}
+    hass_storage[DOMAIN] = {"version": 1, "key": DOMAIN, "data": data}
+    board = Board(hass, [users["merlin"].id], [users["merlin"].id])
+    await board.async_load()
+    assert {t["title"]: (t["type"], t["tags"]) for t in board.tasks(users["merlin"])} == {
+        "a": ("idea", ["garten"]), "b": ("task", ["haus"]),
+    }
+    backup = hass_storage[f"{DOMAIN}.backup_pre_types"]["data"]
+    assert backup["tasks"]["a"]["tags"] == ["idee", "garten"] and "type" not in backup["tasks"]["a"]
+
+
+async def test_type_is_validated_and_kept_by_repeats(board, users):
+    task = await board.add(users["merlin"], {"title": "Giessen", "type": "idea", "due_date": "2030-01-01",
+                                             "repeat": {"every": 1, "unit": "week"}})
+    await board.update(users["merlin"], task["id"], {"completed": True})
+    assert [t["type"] for t in board.tasks(users["merlin"])] == ["idea", "idea"]
+    with pytest.raises(Invalid):
+        await board.update(users["merlin"], task["id"], {"type": "bug"})
+
+
+async def test_assistant_and_import_turn_the_old_label_into_the_type(hass, entry, board, users):
+    await board.set_ai_access(users["merlin"], True)
+    api = await llm.async_get_api(hass, DOMAIN, _context(users["merlin"]))
+    result = await api.async_call_tool(llm.ToolInput(f"{DOMAIN}__add_task", {"title": "Picknick", "tags": ["Idee", "sommer"]}))
+    assert (result.data["result"]["type"], result.data["result"]["tags"]) == ("idea", ["sommer"])
+    await board.import_tasks(users["merlin"], [{"source": "x", "fields": {"title": "Alt", "tags": ["idea"]}}])
+    assert next(t for t in board.tasks(users["merlin"]) if t["title"] == "Alt")["type"] == "idea"
+
+
+# ---------- Ansichten ----------
+async def test_views_belong_to_one_account(hass, entry, board, users, hass_ws_client):
+    merlin, kind = users["merlin"], users["kind"]
+    assert [v["name"] for v in board.views(kind)["own"]] == ["Ideen"]
+    view = await board.add_view(merlin, " Garten ", "list", {"tags": ["garten"]})
+    await board.save_view(merlin, "board", {"type": ["task"], "group": "assignee"})
+    await board.rename_view(merlin, view["id"], "Beete")
+    await board.delete_view(merlin, "ideas")
+    assert [v["name"] for v in board.views(merlin)["own"]] == ["Beete"]
+    assert board.views(merlin)["defaults"] == {"board": {"type": ["task"], "group": "assignee"}}
+    assert [v["name"] for v in board.views(kind)["own"]] == ["Ideen"] and not board.views(kind)["defaults"]
+    # Die fremde Ansicht gibt es für andere nicht.
+    for change in (board.delete_view(kind, view["id"]), board.rename_view(kind, view["id"], "x"),
+                   board.save_view(kind, view["id"], {})):
+        with pytest.raises(NotFound):
+            await change
+    with pytest.raises(Denied):
+        board.views(users["gast"])
+    # Gelöschtes bleibt nach dem Neuladen gelöscht.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert [v["name"] for v in entry.runtime_data.views(merlin)["own"]] == ["Beete"]
+
+
+@pytest.mark.parametrize("name, layout, filters", [
+    ("", "list", {}), ("x" * 51, "list", {}), ("x", "grid", {}), ("x", "list", {"group": "tags"}),
+    ("x", "list", {"type": ["bug"]}), ("x", "list", {"unbekannt": []}),
+])
+async def test_invalid_views_are_rejected(board, users, name, layout, filters):
+    with pytest.raises(Invalid):
+        await board.add_view(users["merlin"], name, layout, filters)
+
+
+async def test_views_over_websocket(hass, entry, users, hass_ws_client):
+    client = await _ws(hass, hass_ws_client, users["kind"])
+    added = await _send(client, "view/add", name="Meins", layout="board")
+    assert added["success"]
+    view_id = added["result"]["id"]
+    assert (await _send(client, "view/save", view_id=view_id, filter={"who": ["none"]}))["success"]
+    assert (await _send(client, "view/rename", view_id=view_id, name="Neu"))["success"]
+    assert (await _send(client, "view/delete", view_id=view_id))["success"]
+    assert not (await _send(client, "view/delete", view_id=view_id))["success"]

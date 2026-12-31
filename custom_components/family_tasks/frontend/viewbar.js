@@ -1,0 +1,190 @@
+// Reiter (gespeicherte Ansichten), Filterzeile wie in Jira und die Menüs dazu.
+import { tr, words } from "./i18n.js?v=0.9.0";
+import { LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.9.0";
+import { TYPE_NAMES, VIS, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.9.0";
+import { DUE_NAMES } from "./layouts.js?v=0.9.0";
+
+const BUILTIN_NAMES = words({ Board: "Board", "Für dich": "Für dich", Zeitplan: "Zeitplan", Liste: "Liste", Archiv: "Archiv" });
+const CATS = words({ type: "Typ", status: "Status", tags: "Label", vis: "Sichtbarkeit", due: "Termin" });
+const GROUP_NAMES = words({ none: "Keine", assignee: "Zuständig", type: "Typ", status: "Status", due: "Termin" });
+const FACES = 6;
+
+export const ViewMixin = {
+  views() { return allViews(this.viewState, (n) => BUILTIN_NAMES[n]); },
+  // Fehlt die gewählte Ansicht (noch nicht geladen oder gelöscht), gilt das Board.
+  currentView() {
+    const views = this.views();
+    return views.find((v) => v.id === this.view) || views[0];
+  },
+  saved() { return savedFilter(this.viewState, this.currentView()); },
+  // Der angezeigte Filter: die noch nicht gespeicherte Änderung, sonst der Standard.
+  filter() { return this.changedFilter || this.saved(); },
+  setFilter(change) {
+    this.changedFilter = { ...this.filter(), ...change };
+    this.limit = 50;
+    this.render();
+  },
+  toggleFilter(name, value) {
+    const list = this.filter()[name];
+    this.setFilter({ [name]: list.includes(value) ? list.filter((x) => x !== value) : [...list, value] });
+  },
+
+  showView(id) {
+    this.view = id;
+    this.changedFilter = null;
+    this.query = "";
+    this.input("search").value = "";
+    this.limit = 50;
+    this.allDone = false;
+    this.pop = null;
+    localStorage.setItem("family-tasks-view", id);
+    this.render();
+  },
+
+  viewIcon(v) { return v.layout === "board" || v.layout === "list" ? icon(v.layout) : ""; },
+
+  tabsHtml() {
+    const current = this.currentView();
+    const { shown, more } = splitTabs(this.views(), current.id, MAX_TABS);
+    const tabs = shown.map((v) => `<button type="button" class="ds-tab" role="tab" aria-selected="${current.id === v.id}" data-act="view" data-val="${esc(v.id)}" data-key="tab-${esc(v.id)}">${this.viewIcon(v)}${esc(v.name)}</button>`).join("");
+    const icons = (label) => `aria-label="${label}" title="${label}" data-key="${label}"`;
+    return `<nav class="ds-tabs" role="tablist" aria-label="${tr("Ansicht")}">${tabs}
+      ${more.length ? button("pop", "views", `${tr("Mehr")} <span class="ds-badge">${more.length}</span> ${icon("chev")}`, "ds-btn-subtle") : ""}
+      ${current.builtin ? "" : button("pop", "viewmenu", icon("more"), "ds-btn-subtle ds-btn-icon", icons(tr("Ansicht bearbeiten")))}
+      ${button("addview", "", icon("plus"), "ds-btn-subtle ds-btn-icon", icons(tr("Ansicht hinzufügen")))}</nav>`;
+  },
+
+  face(id) {
+    const on = this.filter().who.includes(id);
+    const label = id === "none" ? tr("Nicht zugewiesen") : this.name(id);
+    const picture = id === "none" ? `<span class="ds-avatar ds-avatar-lg ds-avatar-none">${icon("parents")}</span>` : this.avatar(id, "ds-avatar-lg");
+    return `<button type="button" class="face ${on ? "on" : ""}" data-act="who" data-val="${esc(id)}" data-key="face-${esc(id)}" aria-pressed="${on}" aria-label="${esc(label)}" title="${esc(label)}">${picture}</button>`;
+  },
+
+  // «Nicht zugewiesen» steht immer am Schluss, auch in der Liste hinter «+N».
+  faceIds() { return [...this.people.map((p) => p.id), "none"]; },
+
+  toolsHtml() {
+    const f = this.filter();
+    const ids = this.faceIds();
+    const rest = ids.slice(FACES);
+    const picks = PICKS.reduce((n, k) => n + f[k].length, 0);
+    const group = this.currentView().layout === "board" && f.group === "status" ? "none" : f.group;
+    const changed = !sameFilter(f, this.saved());
+    return `<div class="faces" role="group" aria-label="${tr("Nach Zuständigen filtern")}">${ids.slice(0, FACES).map((id) => this.face(id)).join("")}
+      ${rest.length ? `<button type="button" class="face rest ${rest.some((id) => f.who.includes(id)) ? "on" : ""}" data-act="pop" data-val="people" data-key="people" aria-label="${tr("Weitere Personen")}"><span class="ds-avatar ds-avatar-lg ds-avatar-none">+${rest.length}</span></button>` : ""}</div>
+      ${button("pop", "filter", `${icon("funnel")} ${tr("Filter")}${picks ? ` <span class="ds-badge">${picks}</span>` : ""}`, picks ? "ds-btn-selected" : "", 'data-key="filter"')}
+      ${button("pop", "group", `${icon("layers")} ${group === "none" ? tr("Gruppieren") : tr("Gruppieren: {name}", { name: GROUP_NAMES[group] })}`, group === "none" ? "" : "ds-btn-selected", 'data-key="group"')}
+      ${changed ? `${button("saveview", "", tr("Speichern"), "ds-btn-subtle ds-btn-link")}${button("resetview", "", tr("Zurücksetzen"), "ds-btn-subtle")}` : ""}`;
+  },
+
+  // Die Menüs der Reiter- und Filterzeile; `null`, wenn `name` keines davon ist.
+  viewPop(name) {
+    if (!["views", "viewmenu", "people", "filter", "group"].includes(name)) return null;
+    const f = this.filter();
+    if (name === "views") {
+      const { more } = splitTabs(this.views(), this.currentView().id, MAX_TABS);
+      return { title: tr("Weitere Ansichten"), body: more.map((v) => menuRow("view", v.id, false, `${this.viewIcon(v)} ${esc(v.name)}`)).join("") };
+    }
+    if (name === "viewmenu") {
+      return { title: tr("Ansicht bearbeiten"), body: menuRow("rename", "", false, tr("Umbenennen")) + menuRow("delview", "", false, `${icon("trash")} ${tr("Löschen")}`) };
+    }
+    if (name === "people") {
+      return {
+        title: tr("Zuständig"),
+        body: this.faceIds().slice(FACES).map((id) => menuCheck("who", id, f.who.includes(id), id === "none" ? esc(tr("Nicht zugewiesen")) : `${this.avatar(id)} ${esc(this.name(id))}`)).join(""),
+      };
+    }
+    if (name === "group") {
+      const board = this.currentView().layout === "board";
+      const current = board && f.group === "status" ? "none" : f.group;
+      return {
+        title: tr("Gruppieren"),
+        body: ["none", "assignee", "type", "status", "due"].filter((g) => !(board && g === "status")).map((g) => menuRow("group", g, current === g, GROUP_NAMES[g])).join(""),
+      };
+    }
+    return { title: tr("Filter"), body: this.filterPanes(f) };
+  },
+
+  filterOptions(cat) {
+    if (cat === "type") return TYPES.map((k) => [k, `${typeIcon(k)} ${TYPE_NAMES[k]}`]);
+    if (cat === "status") return COL_KEYS.map((k) => [k, lozenge(k)]);
+    if (cat === "vis") return Object.keys(VIS).map((k) => [k, VIS[k]]);
+    if (cat === "due") return ["late", "week", "month", "later", "none"].map((k) => [k, DUE_NAMES[k]]);
+    const tags = [...new Set([...this.tasks.flatMap((x) => x.tags), ...this.filter().tags.filter(Boolean)])].sort((a, b) => a.localeCompare(b, "de"));
+    return [["", tr("Ohne Label")], ...tags.map((x) => [x, tag(x)])];
+  },
+
+  // Links die Felder mit Anzahl, rechts die Werte zum Ankreuzen.
+  filterPanes(f) {
+    const cat = this.pop.cat || PICKS[0];
+    const cats = PICKS.map((k) => `<button type="button" class="ds-menuitem ${cat === k ? "on" : ""}" data-act="cat" data-val="${k}" data-key="cat-${k}" aria-pressed="${cat === k}">${CATS[k]}${f[k].length ? ` <span class="ds-badge">${f[k].length}</span>` : ""}</button>`).join("");
+    const options = this.filterOptions(cat).map(([v, html]) => menuCheck("opt", v, f[cat].includes(v), html)).join("");
+    return `<div class="panes"><div class="cats">${cats}</div><div class="options">${options}</div></div>
+      <div class="pad">${button("clearpicks", "", tr("Auswahl aufheben"), "ds-btn-subtle")}</div>`;
+  },
+
+  // ---------- Ansichten anlegen, umbenennen, speichern, löschen ----------
+  openNaming(mode) {
+    this.pop = null;
+    const view = this.currentView();
+    this.naming = { mode, id: view.id, layout: "board", name: mode === "rename" ? view.name : "" };
+    this.render();
+    this.input("viewname")?.focus();
+  },
+  closeNaming() { this.naming = null; this.render(); },
+
+  async confirmNaming() {
+    const n = this.naming;
+    if (!n || n.busy) return;
+    const name = n.name.trim();
+    if (n.mode === "rename" && !name) return this.input("viewname")?.focus();
+    n.busy = true;
+    if (n.mode === "rename") {
+      if (await this.send("view/rename", { view_id: n.id, name })) {
+        const view = this.viewState.own.find((v) => v.id === n.id);
+        if (view) view.name = name;
+        this.naming = null;
+      }
+    } else {
+      const view = await this.send("view/add", { name: name || BUILTIN_NAMES[n.layout === "board" ? "Board" : "Liste"], layout: n.layout });
+      if (view) {
+        if (!this.viewState.own.some((v) => v.id === view.id)) this.viewState.own.push(view);
+        this.naming = null;
+        return this.showView(view.id);
+      }
+    }
+    n.busy = false;
+    this.render();
+  },
+
+  async saveView() {
+    const filter = this.filter();
+    const clean = Object.fromEntries([...LISTS, "group"].map((k) => [k, filter[k]]));
+    this.changedFilter = clean;
+    await this.send("view/save", { view_id: this.currentView().id, filter: clean });
+  },
+
+  async deleteView() {
+    const id = this.currentView().id;
+    this.pop = null;
+    if (!(await this.send("view/delete", { view_id: id }))) return;
+    this.viewState.own = this.viewState.own.filter((v) => v.id !== id);
+    this.showView("board");
+  },
+
+  namingHtml() {
+    const n = this.naming;
+    const rename = n.mode === "rename";
+    const title = tr(rename ? "Ansicht umbenennen" : "Ansicht hinzufügen");
+    const layouts = [["board", "Board", "Spalten nach Status"], ["list", "Liste", "Eine Zeile je Issue"]];
+    return `<div class="blanket form"><div class="modal narrow small" role="dialog" aria-label="${title}">
+      <header class="modalbar"><h1>${title}</h1><span class="grow"></span>${button("closenaming", "", icon("close"), "ds-btn-subtle ds-btn-icon", `aria-label="${tr("Schliessen")}"`)}</header>
+      <div class="form-body">
+        ${rename ? "" : `<div class="choices" role="radiogroup" aria-label="${tr("Darstellung")}">${layouts.map(([id, name, text]) => `<button type="button" class="choice" role="radio" aria-checked="${n.layout === id}" aria-pressed="${n.layout === id}" data-act="layout" data-val="${id}" data-key="layout-${id}">${icon(id)}<span><b>${BUILTIN_NAMES[name]}</b><small>${tr(text)}</small></span></button>`).join("")}</div>`}
+        <label><span class="ds-label">${tr("Name der Ansicht")}</span><input class="ds-field" data-in="viewname" data-key="viewname" maxlength="50" value="${esc(n.name)}" placeholder="${BUILTIN_NAMES[n.layout === "board" ? "Board" : "Liste"]}" enterkeyhint="done"></label>
+        ${rename ? "" : `<small>${tr("Nur du siehst diese Ansicht. Mit «Speichern» legst du ihren Standardfilter fest.")}</small>`}
+      </div>
+      <footer><span class="grow"></span>${button("closenaming", "", tr("Abbrechen"), "ds-btn-subtle")}${button("confirmnaming", "", tr(rename ? "Speichern" : "Hinzufügen"), "ds-btn-primary")}</footer></div></div>`;
+  },
+};

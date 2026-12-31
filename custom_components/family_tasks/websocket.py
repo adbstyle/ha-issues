@@ -122,6 +122,26 @@ async def ws_ai_access(board, user, msg):
     await board.set_ai_access(user, msg["enabled"])
 
 
+@_command("view/add", {vol.Required("name"): str, vol.Required("layout"): str, vol.Optional("filter", default=dict): dict})
+async def ws_view_add(board, user, msg):
+    return await board.add_view(user, msg["name"], msg["layout"], msg["filter"])
+
+
+@_command("view/rename", {vol.Required("view_id"): str, vol.Required("name"): str})
+async def ws_view_rename(board, user, msg):
+    await board.rename_view(user, msg["view_id"], msg["name"])
+
+
+@_command("view/delete", {vol.Required("view_id"): str})
+async def ws_view_delete(board, user, msg):
+    await board.delete_view(user, msg["view_id"])
+
+
+@_command("view/save", {vol.Required("view_id"): str, vol.Required("filter"): dict})
+async def ws_view_save(board, user, msg):
+    await board.save_view(user, msg["view_id"], msg["filter"])
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
 @websocket_api.async_response
 async def ws_subscribe(hass, connection, msg):
@@ -135,6 +155,7 @@ async def ws_subscribe(hass, connection, msg):
             "people": await board.people(connection.user),
             "me": board.me(connection.user),
             "tasks": board.tasks(connection.user),
+            "views": board.views(connection.user),
             "url": external_url(hass),
         }
 
@@ -168,5 +189,6 @@ def async_register(hass: HomeAssistant) -> None:
         ws_add, ws_update, ws_delete, ws_sub_add, ws_sub_update, ws_sub_delete,
         ws_comment_add, ws_comment_delete,
         ws_link_add, ws_link_delete, ws_import, ws_ai_access, ws_subscribe,
+        ws_view_add, ws_view_rename, ws_view_delete, ws_view_save,
     ):
         websocket_api.async_register_command(hass, command)
