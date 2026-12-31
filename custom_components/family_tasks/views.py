@@ -9,8 +9,9 @@ import voluptuous as vol
 from .const import STATUSES, TYPES, VISIBILITIES
 
 MAX_VIEWS = 30
-# Eingebaute Ansichten; ihre Standardfilter lassen sich speichern, löschen lassen sie sich nicht.
+# Vorgegebene Ansichten; Name und Standardfilter lassen sich ändern. Löschen geht bei allen ausser Board und Liste.
 BUILTIN = ("board", "mine", "plan", "list", "archive")
+FIXED = ("board", "list")
 LAYOUTS = ("board", "list")
 GROUPS = ("none", "assignee", "type", "status", "due")
 DUE = ("late", "week", "month", "later", "none")
@@ -48,6 +49,34 @@ def add(state: dict[str, Any], name: str, layout: str, filters: dict[str, Any]) 
     view = {"id": uuid4().hex, "name": NAME(name), "layout": vol.In(LAYOUTS)(layout), "filter": FILTER(filters)}
     state["own"].append(view)
     return deepcopy(view)
+
+
+def rename(state: dict[str, Any], view_id: str, name: str) -> bool:
+    """Eine vorgegebene oder eigene Ansicht umbenennen; `False`, wenn es sie nicht gibt."""
+    if view_id in BUILTIN:
+        if view_id in state.get("hidden", []):
+            return False
+        state.setdefault("names", {})[view_id] = NAME(name)
+    elif view := own(state, view_id):
+        view["name"] = NAME(name)
+    else:
+        return False
+    return True
+
+
+def delete(state: dict[str, Any], view_id: str) -> bool:
+    """Eine Ansicht entfernen; Board und Liste bleiben immer. `False`, wenn es nichts zu löschen gibt."""
+    if view_id in BUILTIN:
+        if view_id in FIXED or view_id in state.get("hidden", []):
+            return False
+        state.setdefault("hidden", []).append(view_id)
+        state["defaults"].pop(view_id, None)
+        state.get("names", {}).pop(view_id, None)
+    elif view := own(state, view_id):
+        state["own"].remove(view)
+    else:
+        return False
+    return True
 
 
 def own(state: dict[str, Any], view_id: str) -> dict[str, Any] | None:

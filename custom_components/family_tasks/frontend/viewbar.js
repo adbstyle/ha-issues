@@ -1,8 +1,8 @@
 // Reiter (gespeicherte Ansichten), Filterzeile wie in Jira und die Menüs dazu.
-import { tr, words } from "./i18n.js?v=0.9.2";
-import { toggled, DONE_KEYS, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.9.2";
-import { TYPE_NAMES, VIS, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.9.2";
-import { DUE_NAMES } from "./layouts.js?v=0.9.2";
+import { tr, words } from "./i18n.js?v=0.9.3";
+import { toggled, FIXED, DONE_KEYS, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.9.3";
+import { TYPE_NAMES, VIS, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.9.3";
+import { DUE_NAMES } from "./layouts.js?v=0.9.3";
 
 const BUILTIN_NAMES = words({ Board: "Board", "Für dich": "Für dich", Zeitplan: "Zeitplan", Liste: "Liste", Archiv: "Archiv" });
 const CATS = words({ type: "Typ", status: "Status", tags: "Label", vis: "Sichtbarkeit", due: "Termin", done: "Erledigt am" });
@@ -60,7 +60,7 @@ export const ViewMixin = {
     const icons = (label) => `aria-label="${label}" title="${label}" data-key="${label}"`;
     return `<nav class="ds-tabs" aria-label="${tr("Ansicht")}"><div class="tablist" role="tablist">${tabs}</div>
       ${more.length ? button("pop", "views", `${tr("Mehr")} <span class="ds-badge">${more.length}</span> ${icon("chev")}`, "ds-btn-subtle") : ""}
-      ${current.builtin ? "" : button("pop", "viewmenu", icon("more"), "ds-btn-subtle ds-btn-icon", icons(tr("Ansicht bearbeiten")))}
+      ${button("pop", "viewmenu", icon("more"), "ds-btn-subtle ds-btn-icon", icons(tr("Ansicht bearbeiten")))}
       ${button("addview", "", icon("plus"), "ds-btn-subtle ds-btn-icon", icons(tr("Ansicht hinzufügen")))}</nav>`;
   },
 
@@ -97,7 +97,8 @@ export const ViewMixin = {
       return { title: tr("Weitere Ansichten"), body: more.map((v) => menuRow("view", v.id, false, `${this.viewIcon(v)} ${esc(v.name)}`)).join("") };
     }
     if (name === "viewmenu") {
-      return { title: tr("Ansicht bearbeiten"), body: menuRow("rename", "", false, tr("Umbenennen")) + menuRow("delview", "", false, `${icon("trash")} ${tr("Löschen")}`) };
+      return { title: tr("Ansicht bearbeiten"), body: menuRow("rename", "", false, tr("Umbenennen"))
+        + (FIXED.includes(this.currentView().id) ? "" : menuRow("delview", "", false, `${icon("trash")} ${tr("Löschen")}`)) };
     }
     if (name === "people") {
       return {
@@ -155,6 +156,7 @@ export const ViewMixin = {
       if (await this.send("view/rename", { view_id: n.id, name })) {
         const view = this.viewState.own.find((v) => v.id === n.id);
         if (view) view.name = name;
+        else this.viewState.names = { ...this.viewState.names, [n.id]: name };
         this.naming = null;
       }
     } else {
@@ -186,7 +188,8 @@ export const ViewMixin = {
     const id = this.currentView().id;
     this.pop = null;
     if (!(await this.send("view/delete", { view_id: id }))) return;
-    this.viewState.own = this.viewState.own.filter((v) => v.id !== id);
+    if (this.viewState.own.some((v) => v.id === id)) this.viewState.own = this.viewState.own.filter((v) => v.id !== id);
+    else this.viewState.hidden = [...(this.viewState.hidden || []), id];
     this.showView("board");
   },
 

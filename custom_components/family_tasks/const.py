@@ -2,7 +2,7 @@
 
 DOMAIN = "family_tasks"
 NAME = "Family tasks"
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 
 CONF_MEMBERS = "members"
 CONF_PARENTS = "parents"

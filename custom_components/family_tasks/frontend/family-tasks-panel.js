@@ -3,16 +3,16 @@
  * Zeigt nur, was der Server für das angemeldete Konto liefert; Rechte prüft
  * ausschliesslich der Server.
  */
-import { tr, setLanguage } from "./i18n.js?v=0.9.2";
-import { PATH, addDays, key, dropChanges, toggled } from "./model.js?v=0.9.2";
-import { esc, icon, button } from "./util.js?v=0.9.2";
-import { DetailMixin, aliases } from "./detail.js?v=0.9.2";
-import { DragMixin } from "./drag.js?v=0.9.2";
-import { LayoutMixin } from "./layouts.js?v=0.9.2";
-import { ViewMixin } from "./viewbar.js?v=0.9.2";
+import { tr, setLanguage } from "./i18n.js?v=0.9.3";
+import { PATH, addDays, key, dropChanges, toggled } from "./model.js?v=0.9.3";
+import { esc, icon, button } from "./util.js?v=0.9.3";
+import { DetailMixin, aliases } from "./detail.js?v=0.9.3";
+import { DragMixin } from "./drag.js?v=0.9.3";
+import { LayoutMixin } from "./layouts.js?v=0.9.3";
+import { ViewMixin } from "./viewbar.js?v=0.9.3";
 
 const STATIC = "/family_tasks_static";
-const ASSETS = "0.9.2";
+const ASSETS = "0.9.3";
 // Jede Aufgabe hat eine eigene Adresse: /family-tasks/I-12.
 const BASE = "/family-tasks";
 const taskPath = (t) => `${BASE}/${key(t)}`;
@@ -140,10 +140,10 @@ class FamilyTasksPanel extends HTMLElement {
     this.tasks = msg.tasks || [];
     this.people = (msg.people || []).sort((a, b) => a.name.localeCompare(b.name, "de"));
     this.me = msg.me || null;
-    const had = this.viewState.own.some((v) => v.id === this.view);
+    const had = this.views().some((v) => v.id === this.view);
     this.viewState = msg.views || { own: [], defaults: {} };
     // Anderswo gelöscht: zurück zum Board, ohne deren Filter.
-    if (had && !this.viewState.own.some((v) => v.id === this.view)) { this.view = "board"; this.changedFilter = null; }
+    if (had && !this.views().some((v) => v.id === this.view)) { this.view = "board"; this.changedFilter = null; }
     this.base = msg.url || null;
     if (this.open && !this.task()) {
       // Während sie offen war gelöscht oder nicht mehr sichtbar: zurück zum Board.

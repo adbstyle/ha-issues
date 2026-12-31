@@ -1,7 +1,7 @@
 // Die Aufgabe im Fenster, das Formular zum Erstellen und die Menüs dazu.
-import { tr, words, locale } from "./i18n.js?v=0.9.2";
-import { colOf, key, TYPES, isArchived } from "./model.js?v=0.9.2";
-import { COLS, TYPE_NAMES, PRIO, VIS, VIS_ICON, VIS_HINT, LOZ, esc, icon, typeIcon, prioIcon, lozenge, tag, button, menuRow, menuCheck, niceDate, dateChip } from "./util.js?v=0.9.2";
+import { tr, words, locale } from "./i18n.js?v=0.9.3";
+import { colOf, key, TYPES, isArchived } from "./model.js?v=0.9.3";
+import { COLS, TYPE_NAMES, PRIO, VIS, VIS_ICON, VIS_HINT, LOZ, esc, icon, typeIcon, prioIcon, lozenge, tag, button, menuRow, menuCheck, niceDate, dateChip } from "./util.js?v=0.9.3";
 
 // Schreibweisen, unter denen jemand mit «@» erwähnt wird; der Vorname genügt, wenn er
 // eindeutig ist. Dieselbe Regel wie `mentioned` in board.py, das allein entscheidet.
