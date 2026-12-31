@@ -669,7 +669,7 @@ class FamilyTasksPanel extends HTMLElement {
 
   _change(e) {
     const el = e.target;
-    if (this.settings && el.dataset.set === "successor") { this.settings.successors[el.dataset.id] = el.value; return this.render(); }
+    if (this.settings && el.dataset.set) return this.changeSettings(el);
     if (this.create && el.dataset.new) {
       this.create.touched = true;
       this.create[el.dataset.new] = el.type === "checkbox" ? el.checked : el.value;
@@ -760,6 +760,8 @@ class FamilyTasksPanel extends HTMLElement {
         if (pos != null && el.setSelectionRange) try { el.setSelectionRange(pos, pos); } catch (_) { /* andere Feldtypen */ }
       }
     }
+    // Im Dialog der Einstellungen bleibt der Fokus, sonst käme Esc nicht an.
+    if (this.settings && !this.shadowRoot.activeElement?.closest("#dialog")) $("#dialog .modal")?.focus({ preventScroll: true });
     // Erst nach dem Fokus: Er würde den Text sonst mit dem alten, leeren Feld überschreiben.
     const unsent = t && this.unsent[t.id], box = this.input("comment");
     if (unsent && box && !box.value) { box.value = unsent; delete this.unsent[t.id]; }

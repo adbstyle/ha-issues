@@ -1,6 +1,6 @@
 // Einstellungen für Administratoren: wer mitmacht und welche Teams es gibt.
 import { tr } from "./i18n.js?v=0.10.0";
-import { esc, icon, button, menuCheck } from "./util.js?v=0.10.0";
+import { esc, icon, button } from "./util.js?v=0.10.0";
 import { toggled } from "./model.js?v=0.10.0";
 
 export const SettingsMixin = {
@@ -15,9 +15,9 @@ export const SettingsMixin = {
     if (data) this._showSettings(data);
   },
 
-  // Stand vom Server und die noch nicht gespeicherte Auswahl der Mitmachenden.
-  _showSettings(data) {
-    this.settings = { data, members: data.users.filter((u) => u.member).map((u) => u.id), successors: {}, team: null, remove: null };
+  // Stand vom Server und die noch nicht gespeicherte Auswahl.
+  _showSettings(data, keep) {
+    this.settings = { data, members: data.users.filter((u) => u.member).map((u) => u.id), successors: {}, ...keep, team: null, remove: null };
     this.render();
   },
 
@@ -25,6 +25,7 @@ export const SettingsMixin = {
     this.settings = null;
     this.render();
     if (this.open) this.showSheet();
+    else this.shadowRoot.querySelector('[data-act="settings"]')?.focus();
   },
 
   // Esc und «Abbrechen»: aus einem Team zurück zur Übersicht, sonst schliessen.
@@ -38,7 +39,7 @@ export const SettingsMixin = {
   // Abgewählte, deren geteilte Issues jemand übernehmen muss.
   _leaving() {
     const { data, members } = this.settings;
-    return data.users.filter((u) => u.member && u.shared && !members.includes(u.id));
+    return data.users.filter((u) => u.shared && !members.includes(u.id));
   },
 
   async _saveSettings(type, data, done) {
@@ -54,9 +55,7 @@ export const SettingsMixin = {
     const fresh = await this.send("settings/get");
     if (!fresh || this.settings !== s) return;
     // Beim Speichern eines Teams bleibt die angefangene Auswahl der Mitmachenden stehen.
-    const members = type === "settings/members" ? null : s.members;
-    this._showSettings(fresh);
-    if (members) { this.settings.members = members; this.render(); }
+    this._showSettings(fresh, type === "settings/members" ? {} : { members: s.members, successors: s.successors });
   },
 
   saveMembers() {
@@ -80,7 +79,6 @@ export const SettingsMixin = {
     switch (act) {
       case "closesettings": return this.closeSettings();
       case "backsettings": return this.backSettings();
-      case "setmember": s.members = toggled(s.members, val); break;
       case "savemembers": return this.saveMembers();
       case "newteam": s.team = { name: "", members: [] }; break;
       case "editteam": {
@@ -88,7 +86,6 @@ export const SettingsMixin = {
         s.team = { id: team.id, name: team.name, members: [...team.members] };
         break;
       }
-      case "teammember": s.team.members = toggled(s.team.members, val); break;
       case "saveteam": return this.saveTeam();
       case "askdelete": s.remove = s.data.teams.find((t) => t.id === val); break;
       case "deleteteam": return this._saveSettings("settings/team/delete", { team_id: s.remove.id }, tr("Team gelöscht"));
@@ -98,11 +95,21 @@ export const SettingsMixin = {
     if (act === "newteam") this.shadowRoot.querySelector('[data-in="teamname"]')?.focus();
   },
 
+  changeSettings(el) {
+    const s = this.settings;
+    const { set, id } = el.dataset;
+    if (set === "successor") s.successors[id] = el.value;
+    else if (set === "member") s.members = toggled(s.members, id);
+    else if (set === "teammember") s.team.members = toggled(s.team.members, id);
+    else return;
+    this.render();
+  },
+
   settingsHtml() {
     const s = this.settings;
     const names = new Map(s.data.users.map((u) => [u.id, u.name]));
-    const person = (act, id, on) => menuCheck(act, id, on, `${this.avatar(id, "", names.get(id))} ${esc(names.get(id))}`);
-    const shell = (title, body, footer) => `<div class="blanket form"><div class="modal narrow" role="dialog" aria-label="${esc(title)}">
+    const person = (set, id, on) => `<label class="checkrow"><input type="checkbox" class="ds-check" data-set="${set}" data-id="${id}" data-key="${set}-${id}" ${on ? "checked" : ""}> ${this.avatar(id, "", names.get(id))} ${esc(names.get(id))}</label>`;
+    const shell = (title, body, footer) => `<div class="blanket form"><div class="modal narrow" role="dialog" tabindex="-1" data-key="settingsmodal" aria-label="${esc(title)}">
       <header class="modalbar"><h1>${esc(title)}</h1><span class="grow"></span>${button("closesettings", "", icon("close"), "ds-btn-subtle ds-btn-icon", `aria-label="${tr("Schliessen")}"`)}</header>
       <div class="form-body">${body}</div><footer><span class="grow"></span>${footer}</footer></div></div>`;
 
@@ -122,10 +129,10 @@ export const SettingsMixin = {
     const successors = this._leaving().map((u) => `<label><span class="ds-label">${esc(tr("Wer übernimmt die geteilten Issues von {name}?", { name: u.name }))}</span>
       <select class="ds-field" data-set="successor" data-id="${u.id}" data-key="successor-${u.id}"><option value="">${tr("Bitte wählen")}</option>${s.members.map((id) => `<option value="${id}" ${s.successors[u.id] === id ? "selected" : ""}>${esc(names.get(id))}</option>`).join("")}</select></label>`).join("");
     const teams = s.data.teams.map((t) => `<div class="teamrow">${icon("parents")}<div><b>${esc(t.name)}</b><small class="block">${esc(t.members.map((id) => names.get(id)).join(", ") || tr("Niemand"))}</small></div>
-      ${button("editteam", t.id, tr("Bearbeiten"), "ds-btn-subtle")}${button("askdelete", t.id, tr("Löschen"), "ds-btn-subtle")}</div>`).join("");
+      ${button("editteam", t.id, tr("Bearbeiten"), "ds-btn-subtle", `data-key="edit-${t.id}"`)}${button("askdelete", t.id, tr("Löschen"), "ds-btn-subtle", `data-key="delete-${t.id}"`)}</div>`).join("");
     return shell(tr("Einstellungen"),
       `<section><h2>${tr("Mitmachende")}</h2><p><small>${tr("Nur sie können «Aufgaben» öffnen. «Alle» meint genau sie.")}</small></p>
-        <div role="group" aria-label="${tr("Mitmachende")}">${s.data.users.map((u) => person("setmember", u.id, s.members.includes(u.id))).join("")}</div>
+        <div role="group" aria-label="${tr("Mitmachende")}">${s.data.users.map((u) => person("member", u.id, s.members.includes(u.id))).join("")}</div>
         ${successors}<div class="chips">${button("savemembers", "", tr("Mitmachende speichern"), "ds-btn-primary")}</div></section>
       <section><h2>${tr("Teams")}</h2>${teams || `<p><small>${tr("Noch keine Teams.")}</small></p>`}
         <div class="chips">${button("newteam", "", `${icon("plus")} ${tr("Team erstellen")}`)}</div></section>`,

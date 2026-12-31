@@ -220,6 +220,11 @@ def _now() -> str:
     return dt_util.utcnow().isoformat(timespec="seconds")
 
 
+def _filters(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Alle gespeicherten Filter eines Kontos."""
+    return [*state.get("defaults", {}).values(), *(v["filter"] for v in state.get("own", []))]
+
+
 class Board:
     """Die eine Liste."""
 
@@ -277,9 +282,14 @@ class Board:
             self.members = set(data["settings"]["members"])
             self.teams = {t["id"]: t for t in data["settings"]["teams"]}
         self._views = {u: v for u, v in self._views.items() if u in self.members}
-        self._last_visibility = {
-            u: v for u, v in data.get("last_visibility", {}).items() if u in self.members
-        }
+        if upgraded:
+            # Eltern erfassten bisher ohne eigene Wahl für die Eltern. Dabei bleibt es, bis sie
+            # anders wählen: Sonst sähen beim nächsten Issue mehr Leute zu.
+            self._last_visibility = {uid: TEAM + t["id"] for t in self.teams.values() for uid in t["members"]}
+        else:
+            self._last_visibility = {
+                u: v for u, v in data.get("last_visibility", {}).items() if u in self.members
+            }
         stored = set(data.get("ai_users", []))
         self._ai_users = stored & self.members
         # Wer nicht mehr mitmacht, verliert die KI-Freigabe auch für später.
@@ -311,7 +321,7 @@ class Board:
                     for side in ("from", "to"):
                         entry[side] = renamed.get(entry.get(side), entry.get(side))
         for state in self._views.values():
-            for filters in [*state.get("defaults", {}).values(), *(v["filter"] for v in state.get("own", []))]:
+            for filters in _filters(state):
                 if "vis" in filters:
                     filters["vis"] = [renamed.get(v, v) for v in filters["vis"]]
 
@@ -455,6 +465,9 @@ class Board:
     def team_list(self, user: User | None, ai: bool = False) -> list[dict[str, Any]]:
         """Alle Teams mit Namen und Mitgliedern, für jede mitmachende Person."""
         self._gate(user, ai)
+        return self._sorted_teams()
+
+    def _sorted_teams(self) -> list[dict[str, Any]]:
         return sorted(deepcopy(list(self.teams.values())), key=lambda t: t["name"].lower())
 
     # ---------- Schreiben ----------
@@ -811,25 +824,28 @@ class Board:
     async def _accounts(self) -> dict[str, User]:
         return {u.id: u for u in await self.hass.auth.async_get_users() if not u.system_generated}
 
-    def _has_shared(self, uid: str) -> bool:
-        return any(t["created_by"] == uid and t["visibility"] != PRIVATE for t in self._tasks.values())
+    def _sharers(self) -> set[str]:
+        """Wer geteilte Issues erstellt hat."""
+        return {t["created_by"] for t in self._tasks.values() if t["visibility"] != PRIVATE}
 
     async def settings(self, user: User | None) -> dict[str, Any]:
         """Konten und Teams. Von Issues verrät es nur, ob jemand geteilte erstellt hat."""
         self._admin(user)
         accounts = await self._accounts()
+        # Auch wer vor 0.10 ausgetragen wurde: Seine geteilten Issues brauchen noch eine Nachfolge.
+        sharers = self._sharers()
         users = [
             {
                 "id": uid,
                 "name": (accounts[uid].name or "?") if uid in accounts else "?",
                 "member": uid in self.members,
-                "shared": uid in self.members and self._has_shared(uid),
+                "shared": uid in sharers,
             }
-            for uid in {*self.members, *(u for u, a in accounts.items() if a.is_active)}
+            for uid in {*self.members, *sharers, *(u for u, a in accounts.items() if a.is_active)}
         ]
         return {
             "users": sorted(users, key=lambda u: (u["name"].lower(), u["id"])),
-            "teams": sorted(deepcopy(list(self.teams.values())), key=lambda t: t["name"].lower()),
+            "teams": self._sorted_teams(),
         }
 
     async def set_members(
@@ -844,9 +860,10 @@ class Board:
         chosen = set(members)
         if not chosen or not chosen <= self.members | {u for u, a in accounts.items() if a.is_active}:
             raise Invalid("Ungültig: Mitmachende")
-        removed = self.members - chosen
-        for uid in removed:
-            if self._has_shared(uid) and successors.get(uid) not in chosen:
+        sharers = self._sharers()
+        removed = (self.members | sharers) - chosen
+        for uid in removed & sharers:
+            if successors.get(uid) not in chosen:
                 raise Invalid("Wer die geteilten Issues übernimmt, ist nicht gewählt")
         for task in self._tasks.values():
             if task["created_by"] in removed and task["visibility"] != PRIVATE:
@@ -859,8 +876,7 @@ class Board:
             self._views.pop(gone, None)
             self._last_visibility.pop(gone, None)
             self._ai_users.discard(gone)
-        for task in self._tasks.values():
-            task["assignees"] = [a for a in task["assignees"] if a not in removed and self._visible(task, a)]
+        self._drop_blind_assignees(admin)
         await self._async_changed()
 
     async def save_team(
@@ -881,7 +897,7 @@ class Board:
             raise NotFound("Team nicht gefunden")
         team = {"id": team_id, "name": name, "members": sorted(set(members))}
         self.teams[team_id] = team
-        self._drop_blind_assignees(admin, TEAM + team_id)
+        self._drop_blind_assignees(admin)
         await self._async_changed()
         return deepcopy(team)
 
@@ -896,18 +912,16 @@ class Board:
             if task["visibility"] == gone:
                 task["visibility"] = PRIVATE
                 self._log(task, admin, "changed", field="visibility", old=gone, new=PRIVATE)
-        self._drop_blind_assignees(admin, PRIVATE)
+        self._drop_blind_assignees(admin)
         for state in self._views.values():
-            for filters in [*state.get("defaults", {}).values(), *(v["filter"] for v in state.get("own", []))]:
+            for filters in _filters(state):
                 if gone in filters.get("vis", []):
                     filters["vis"].remove(gone)
         await self._async_changed()
 
-    def _drop_blind_assignees(self, uid: str, visibility: str) -> None:
+    def _drop_blind_assignees(self, uid: str) -> None:
         """Zuständig bleibt nur, wer das Issue noch sieht."""
         for task in self._tasks.values():
-            if task["visibility"] != visibility:
-                continue
             seeing = [a for a in task["assignees"] if self._visible(task, a)]
             if seeing != task["assignees"]:
                 self._log(task, uid, "changed", field="assignees", old=task["assignees"], new=seeing)

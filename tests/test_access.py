@@ -145,7 +145,7 @@ async def test_invisible_is_not_found_for_every_write(board, users, tasks):
 
 async def test_default_is_the_last_choice(board, users):
     morgana, kind = users["morgana"], users["kind"]
-    assert board.me(morgana)["default_visibility"] == "alle"
+    assert board.me(kind)["default_visibility"] == "alle"
     await board.add(morgana, {"title": "a", "visibility": team(board)})
     assert (await board.add(morgana, {"title": "b"}))["visibility"] == team(board)
     # Die Wahl einer Person ändert nichts für die andere.
@@ -920,6 +920,8 @@ async def test_upgrade_keeps_who_sees_what(hass, users, entry, hass_storage):
         assert sorted(t["number"] for t in board.tasks(users[name])) == numbers, name
     seen = {t["number"]: t for t in board.tasks(users["merlin"])}
     assert [seen[n]["visibility"] for n in (1, 2, 3)] == ["privat", parents, "alle"]
+    # Wer bisher ohne Wahl für die Eltern erfasste, tut das weiterhin.
+    assert [board.me(users[n])["default_visibility"] for n in ("merlin", "morgana", "kind")] == [parents, parents, "alle"]
     assert (seen[2]["history"][0]["from"], seen[2]["history"][0]["to"]) == ("alle", parents)
     views = board.views(users["merlin"])
     assert views["defaults"]["board"]["vis"] == [parents, "privat"] and views["own"][0]["filter"]["vis"] == ["alle"]
@@ -972,6 +974,17 @@ async def test_leaving_hands_over_shared_issues(board, users, tasks):
     assert tasks["privat"] in board._tasks
     for name in ("morgana", "kind"):
         assert tasks["privat"] not in {t["id"] for t in board.tasks(users[name])}
+
+
+async def test_issues_of_people_removed_earlier_can_be_handed_over(board, users, tasks):
+    merlin, morgana, kind = (users[n].id for n in ("merlin", "morgana", "kind"))
+    board.members.discard(merlin)  # wie nach dem früheren «Neu konfigurieren»
+    seen = {u["id"]: u for u in (await board.settings(users["merlin"]))["users"]}
+    assert seen[merlin]["shared"] and not seen[merlin]["member"]
+    with pytest.raises(Invalid):
+        await board.set_members(users["merlin"], [morgana, kind], {})
+    await board.set_members(users["merlin"], [morgana, kind], {merlin: morgana})
+    assert board.task(users["morgana"], tasks["familie"])["created_by"] == morgana
 
 
 async def test_teams_decide_who_sees(board, users, tasks):
