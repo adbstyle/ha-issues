@@ -3,7 +3,7 @@
  * Zeigt nur, was der Server für das angemeldete Konto liefert; Rechte prüft
  * ausschliesslich der Server.
  */
-import { tr, words, setLanguage, locale, IDEAS, ideaLabel } from "./i18n.js?v=0.8.0";
+import { tr, words, setLanguage, locale, IDEAS, ideaLabel } from "./i18n.js?v=0.8.1";
 
 const COLS = words({ offen: "Zu erledigen", laufend: "In Arbeit", wartet: "Wartet", fertig: "Erledigt" });
 const colOf = (t) => (t.completed ? "fertig" : t.status);
@@ -18,7 +18,7 @@ const DUE_FILTER = words({ late: "Überfällig", soon: "In 2 Tagen", week: "In 1
 const QUICK = words(["Angefragt", "Warte auf Antwort", "Erledigt, danke"]);
 const ARCHIVE_DAYS = 14;
 const STATIC = "/family_tasks_static";
-const ASSETS = "0.8.0";
+const ASSETS = "0.8.1";
 // Jede Aufgabe hat eine eigene Adresse: /family-tasks/AUF-12.
 const BASE = "/family-tasks";
 
@@ -211,6 +211,8 @@ class FamilyTasksPanel extends HTMLElement {
     window.removeEventListener("popstate", this._onUrl);
     window.removeEventListener("location-changed", this._onUrl);
     clearTimeout(this._retry);
+    clearTimeout(this._later);
+    this._later = null;
     this._endDrag();
     this._drop();
   }
@@ -256,6 +258,7 @@ class FamilyTasksPanel extends HTMLElement {
       this._retry = setTimeout(() => this._subscribe(), 1500);
       return;
     }
+    const before = this.open;
     this._fresh = true;
     this.denied = !!msg.denied;
     this.tasks = msg.tasks || [];
@@ -267,10 +270,25 @@ class FamilyTasksPanel extends HTMLElement {
       this.open = this.ref = null;
       history.replaceState(history.state, "", BASE);
     }
-    const before = this.open;
     this._resolve();
+    if (this.open !== before) {
+      this._draw();
+      if (this.open && !this.create) this.showSheet();
+      return;
+    }
+    // Bei Massenänderungen kommt ein Stand nach dem anderen: höchstens einmal je Sekunde neu
+    // zeichnen, sonst blinkt das Board. Auf die eigene Eingabe folgt die Anzeige sofort.
+    const wait = this._own ? 0 : (this._drawnAt || 0) + 1000 - Date.now();
+    if (wait <= 0) this._draw();
+    else this._later ||= setTimeout(() => this._draw(), wait);
+  }
+
+  _draw() {
+    clearTimeout(this._later);
+    this._later = null;
+    this._own = false;
+    this._drawnAt = Date.now();
     this.render();
-    if (this.open !== before && this.open && !this.create) this.showSheet();
   }
 
   // Die Adresse sagt, welche Aufgabe offen ist.
@@ -375,6 +393,7 @@ class FamilyTasksPanel extends HTMLElement {
   }
 
   async send(type, data = {}) {
+    this._own = true;
     try {
       return (await this._hass.connection.sendMessagePromise({ type: `family_tasks/${type}`, ...data })) ?? true;
     } catch (e) {
@@ -407,6 +426,7 @@ class FamilyTasksPanel extends HTMLElement {
 
   async toggle(id) {
     const t = this.tasks.find((x) => x.id === id);
+    if (!t) return this._draw();
     const done = !t.completed;
     if (await this.update({ completed: done }, id)) {
       this.toast(tr(done ? "«{title}» erledigt" : "«{title}» wieder offen", { title: t.title }), () => this.update({ completed: !done }, id));
@@ -686,6 +706,7 @@ class FamilyTasksPanel extends HTMLElement {
   }
 
   openTask(id) {
+    if (!this.tasks.some((t) => t.id === id)) return this._draw(); // inzwischen gelöscht
     this._show(id);
     // Der Vermerk sagt beim Schliessen, dass «Zurück» wieder zum Board führt.
     history.pushState({ ...history.state, familyTask: true }, "", taskPath(this.task()));
@@ -927,9 +948,11 @@ class FamilyTasksPanel extends HTMLElement {
     const columns = [...this.shadowRoot.querySelectorAll(".col")].map((c) => [c.dataset.col, c.scrollTop]);
     const bars = [".pagehead .ds-tabs", ".toolbar", ".coltabs"].map((s) => [s, $(s)?.scrollLeft]);
 
-    $("#list").innerHTML = this.denied
+    const list = this.denied
       ? `<p class="empty">${tr("Dieses Konto gehört nicht zur Familie.")}</p>`
       : !this.me || (this.waiting() && !this._fresh) ? `<p class="empty">${tr("Lädt …")}</p>` : this.missing() ? this.missingHtml() : this.listHtml();
+    // Nur ersetzen, wenn sich etwas Sichtbares ändert: Sonst blinken bei jeder Änderung die Bildlaufleisten.
+    if (list !== this._list) $("#list").innerHTML = this._list = list;
     const t = this.task();
     $("#detail").innerHTML = t && !this.denied ? this.detailHtml(t) : "";
     $("#dialog").innerHTML = this.create && !this.denied ? this.createHtml() : "";
