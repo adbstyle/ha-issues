@@ -1,8 +1,8 @@
 // Reiter (gespeicherte Ansichten), Filterzeile wie in Jira und die Menüs dazu.
-import { tr, words } from "./i18n.js?v=0.9.0";
-import { toggled, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.9.0";
-import { TYPE_NAMES, VIS, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.9.0";
-import { DUE_NAMES } from "./layouts.js?v=0.9.0";
+import { tr, words } from "./i18n.js?v=0.9.1";
+import { toggled, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.9.1";
+import { TYPE_NAMES, VIS, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.9.1";
+import { DUE_NAMES } from "./layouts.js?v=0.9.1";
 
 const BUILTIN_NAMES = words({ Board: "Board", "Für dich": "Für dich", Zeitplan: "Zeitplan", Liste: "Liste", Archiv: "Archiv" });
 const CATS = words({ type: "Typ", status: "Status", tags: "Label", vis: "Sichtbarkeit", due: "Termin" });
