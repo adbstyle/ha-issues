@@ -258,6 +258,9 @@ const EN = {
   "Zu viele Teams": "Too many teams",
   "Wer die geteilten Issues übernimmt, ist nicht gewählt": "No one is chosen to take over the shared issues",
   "Teamname": "team name",
+  "Speichere zuerst die Mitmachenden und wähle, wer die Issues ausgetragener Personen übernimmt": "First save the members and choose who takes over the issues of removed people",
+  "Die Nachfolge sieht damit auch Issues von Teams, in denen sie nicht ist.": "The successor then also sees issues of teams they are not in.",
+  "Administrator": "Administrator",
 };
 
 let language = "de";

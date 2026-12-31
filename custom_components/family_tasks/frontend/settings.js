@@ -127,7 +127,7 @@ export const SettingsMixin = {
         `${button("backsettings", "", tr("Abbrechen"), "ds-btn-subtle")}${button("saveteam", "", tr("Speichern"), "ds-btn-primary")}`);
     }
     const successors = this._leaving().map((u) => `<label><span class="ds-label">${esc(tr("Wer übernimmt die geteilten Issues von {name}?", { name: u.name }))}</span>
-      <select class="ds-field" data-set="successor" data-id="${u.id}" data-key="successor-${u.id}"><option value="">${tr("Bitte wählen")}</option>${s.members.map((id) => `<option value="${id}" ${s.successors[u.id] === id ? "selected" : ""}>${esc(names.get(id))}</option>`).join("")}</select></label>`).join("");
+      <select class="ds-field" data-set="successor" data-id="${u.id}" data-key="successor-${u.id}"><option value="">${tr("Bitte wählen")}</option>${s.members.map((id) => `<option value="${id}" ${s.successors[u.id] === id ? "selected" : ""}>${esc(names.get(id))}</option>`).join("")}</select><small class="block">${tr("Die Nachfolge sieht damit auch Issues von Teams, in denen sie nicht ist.")}</small></label>`).join("");
     const teams = s.data.teams.map((t) => `<div class="teamrow">${icon("parents")}<div><b>${esc(t.name)}</b><small class="block">${esc(t.members.map((id) => names.get(id)).join(", ") || tr("Niemand"))}</small></div>
       ${button("editteam", t.id, tr("Bearbeiten"), "ds-btn-subtle", `data-key="edit-${t.id}"`)}${button("askdelete", t.id, tr("Löschen"), "ds-btn-subtle", `data-key="delete-${t.id}"`)}</div>`).join("");
     return shell(tr("Einstellungen"),

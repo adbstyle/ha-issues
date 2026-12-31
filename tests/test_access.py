@@ -987,6 +987,48 @@ async def test_issues_of_people_removed_earlier_can_be_handed_over(board, users,
     assert board.task(users["morgana"], tasks["familie"])["created_by"] == morgana
 
 
+async def test_team_with_issues_of_removed_people_is_handed_over_first(board, users, tasks):
+    merlin, morgana = users["merlin"].id, users["morgana"].id
+    gone = team(board).removeprefix("team:")
+    board.members.discard(merlin)
+    with pytest.raises(Invalid):
+        await board.delete_team(users["merlin"], gone)
+    await board.set_members(users["merlin"], [morgana], {merlin: morgana})
+    await board.delete_team(users["merlin"], gone)
+    assert board.task(users["morgana"], tasks["eltern"])["visibility"] == "privat"
+
+
+async def test_settings_changes_do_not_double_a_repeating_issue(board, users):
+    merlin, morgana = users["merlin"], users["morgana"]
+    task = await board.add(morgana, {"title": "Kessel", "due_date": "2030-01-01", "visibility": team(board),
+                                     "repeat": {"every": 1, "unit": "week"}})
+    await board.update(morgana, task["id"], {"completed": True})
+    await board.set_members(merlin, [merlin.id, users["kind"].id], {morgana.id: merlin.id})
+    await board.delete_team(merlin, team(board).removeprefix("team:"))
+    await board.update(merlin, task["id"], {"completed": False})
+    assert len(board.tasks(merlin)) == 1
+
+
+async def test_leaving_and_returning_keeps_own_private_assignment(board, users):
+    merlin, kind = users["merlin"], users["kind"]
+    task = await board.add(kind, {"title": "x", "visibility": "privat", "assignees": [kind.id]})
+    await board.set_members(merlin, [merlin.id], {})
+    await board.set_members(merlin, [merlin.id, kind.id], {})
+    assert board.task(kind, task["id"])["assignees"] == [kind.id]
+
+
+async def test_import_without_visibility_or_team(board, users):
+    merlin, morgana = users["merlin"], users["morgana"]
+    await board.delete_team(merlin, team(board).removeprefix("team:"))
+    await board.import_tasks(merlin, [
+        {"source": "a", "fields": {"title": "a", "visibility": "eltern"}},
+        {"source": "b", "fields": {"title": "b", "assignees": [merlin.id, morgana.id]}},
+    ])
+    assert {t["title"]: (t["visibility"], t["assignees"]) for t in board.tasks(merlin)} == {
+        "a": ("privat", []), "b": ("privat", [merlin.id]),
+    }
+
+
 async def test_teams_decide_who_sees(board, users, tasks):
     merlin, morgana, kind = (users[n].id for n in ("merlin", "morgana", "kind"))
     garden = await board.save_team(users["merlin"], " Garten ", [merlin, kind])

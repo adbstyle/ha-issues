@@ -171,7 +171,7 @@ export const DetailMixin = {
 
     const tab = this.ui.tab || "comments";
     const comments = t.comments.map((c) => ({ ts: c.ts, html: `<li>${this.avatar(c.by, "ds-avatar-lg")}<div><b>${esc(this.name(c.by))}</b> <small>${esc(ago(c.ts))}</small><div class="md">${markdown(c.text, this.mentionsOf(c))}</div>${c.by === this.me.id ? `<button type="button" class="textlink" data-act="comdel" data-id="${c.id}">${tr("Löschen")}</button>` : ""}</div></li>` }));
-    const history = t.history.map((h) => ({ ts: h.ts, html: `<li>${this.avatar(h.by, "ds-avatar-lg")}<div><b>${esc(this.name(h.by))}</b> ${esc(this.historyText(h))}<small class="block">${esc(ago(h.ts))}</small></div></li>` }));
+    const history = t.history.map((h) => ({ ts: h.ts, html: `<li>${this.avatar(h.by, "ds-avatar-lg")}<div><b>${esc(h.settings && !this.people.some((p) => p.id === h.by) ? tr("Administrator") : this.name(h.by))}</b> ${esc(this.historyText(h))}<small class="block">${esc(ago(h.ts))}</small></div></li>` }));
     const feed = (tab === "comments" ? comments : tab === "history" ? history : [...comments, ...history])
       .sort((a, b) => b.ts.localeCompare(a.ts)).map((x) => x.html).join("");
     const activity = `<section>${head(tr("Aktivität"))}

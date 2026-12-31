@@ -590,7 +590,8 @@ class Board:
             or not self._visible(follow, uid)
             or follow["completed"]
             or follow["comments"]
-            or len(follow["history"]) > 1
+            # Was die Einstellungen geändert haben, hat die Karte nicht angefasst.
+            or len([h for h in follow["history"] if not h.get("settings")]) > 1
             or follow["links"]
             or any(link["id"] == follow["id"] for t in self._tasks.values() for link in t["links"])
         ):
@@ -621,7 +622,10 @@ class Board:
             raw = dict(item["fields"])
             if isinstance(vis := raw.get("visibility"), str):
                 # Ältere Ablagen kennen «familie»; Teams dürfen beim Namen genannt werden.
-                raw["visibility"] = EVERYONE if vis == "familie" else by_name.get(vis.lower(), vis)
+                vis = vis.lower()
+                # «eltern» heisst auf englischen Systemen «Parents»; ohne solches Team bleibt es privat.
+                fallback = by_name.get("parents", PRIVATE) if vis == "eltern" else raw["visibility"]
+                raw["visibility"] = EVERYONE if vis == "familie" else by_name.get(vis, fallback)
             fields = _validate(typed(raw))
             if (vis := fields.get("visibility", "")).startswith(TEAM) and vis.removeprefix(TEAM) not in self.teams:
                 raise Invalid("Ungültig: visibility")
@@ -644,6 +648,9 @@ class Board:
                 ],
                 "history": [{"ts": created, "by": uid, "action": "created"}],
             }
+            # Ohne Angabe ist das Issue privat: Wer es so nicht sieht, ist nicht zuständig.
+            if "visibility" not in fields:
+                task["assignees"] = [a for a in task["assignees"] if self._visible(task, a)]
             self._check_assignees(task)
             new[task["id"]] = task
         if len(self._tasks) + len(new) > MAX_TASKS:
@@ -868,7 +875,7 @@ class Board:
         for task in self._tasks.values():
             if task["created_by"] in removed and task["visibility"] != PRIVATE:
                 task["created_by"] = successors[task["created_by"]]
-                self._log(task, admin, "handed_over", new=task["created_by"])
+                self._log(task, admin, "handed_over", new=task["created_by"], settings=True)
         self.members = chosen
         for team in self.teams.values():
             team["members"] = [m for m in team["members"] if m in chosen]
@@ -907,11 +914,14 @@ class Board:
         if team_id not in self.teams:
             raise NotFound("Team nicht gefunden")
         gone = TEAM + team_id
+        # Privat hiesse hier: für niemanden mehr sichtbar.
+        if any(t["visibility"] == gone and t["created_by"] not in self.members for t in self._tasks.values()):
+            raise Invalid("Speichere zuerst die Mitmachenden und wähle, wer die Issues ausgetragener Personen übernimmt")
         del self.teams[team_id]
         for task in self._tasks.values():
             if task["visibility"] == gone:
                 task["visibility"] = PRIVATE
-                self._log(task, admin, "changed", field="visibility", old=gone, new=PRIVATE)
+                self._log(task, admin, "changed", field="visibility", old=gone, new=PRIVATE, settings=True)
         self._drop_blind_assignees(admin)
         for state in self._views.values():
             for filters in _filters(state):
@@ -922,9 +932,12 @@ class Board:
     def _drop_blind_assignees(self, uid: str) -> None:
         """Zuständig bleibt nur, wer das Issue noch sieht."""
         for task in self._tasks.values():
+            # Private Issues Ausgetragener ruhen unverändert, bis sie wieder mitmachen.
+            if task["visibility"] == PRIVATE and task["created_by"] not in self.members:
+                continue
             seeing = [a for a in task["assignees"] if self._visible(task, a)]
             if seeing != task["assignees"]:
-                self._log(task, uid, "changed", field="assignees", old=task["assignees"], new=seeing)
+                self._log(task, uid, "changed", field="assignees", old=task["assignees"], new=seeing, settings=True)
                 task["assignees"] = seeing
 
     async def set_ai_access(self, user: User | None, enabled: bool) -> None:
@@ -998,9 +1011,11 @@ class Board:
     @staticmethod
     def _log(
         task: dict[str, Any], uid: str, action: str, field: str | None = None,
-        old: Any = None, new: Any = None,
+        old: Any = None, new: Any = None, settings: bool = False,
     ) -> None:
         entry: dict[str, Any] = {"ts": _now(), "by": uid, "action": action}
+        if settings:
+            entry["settings"] = True
         for key, value in (("field", field), ("from", old), ("to", new)):
             if value is not None:
                 entry[key] = value
