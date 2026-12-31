@@ -105,3 +105,8 @@ test("Jeder Import trägt die Version, sonst lädt der Browser alte Teile", () =
     for (const [, asset] of code.matchAll(/^const ASSETS = "([^"]+)";$/gm)) assert.equal(asset, version);
   }
 });
+
+test("Vorgegebene Reiter lassen sich umbenennen und entfernen", () => {
+  const views = m.allViews({ own: [], hidden: ["plan", "archive"], names: { board: "Familie" } }, (n) => n);
+  assert.deepEqual(views.map((v) => v.name), ["Familie", "Für dich", "Liste"]);
+});

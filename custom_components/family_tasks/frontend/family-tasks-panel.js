@@ -144,10 +144,10 @@ class FamilyTasksPanel extends HTMLElement {
     this.people = (msg.people || []).sort((a, b) => a.name.localeCompare(b.name, "de"));
     this.me = msg.me || null;
     this.teams = msg.teams || [];
-    const had = this.viewState.own.some((v) => v.id === this.view);
+    const had = this.views().some((v) => v.id === this.view);
     this.viewState = msg.views || { own: [], defaults: {} };
     // Anderswo gelöscht: zurück zum Board, ohne deren Filter.
-    if (had && !this.viewState.own.some((v) => v.id === this.view)) { this.view = "board"; this.changedFilter = null; }
+    if (had && !this.views().some((v) => v.id === this.view)) { this.view = "board"; this.changedFilter = null; }
     this.base = msg.url || null;
     if (this.open && !this.task()) {
       // Während sie offen war gelöscht oder nicht mehr sichtbar: zurück zum Board.
