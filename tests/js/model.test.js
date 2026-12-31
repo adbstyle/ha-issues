@@ -22,6 +22,13 @@ test("Standardfilter: Für dich und Zeitplan gruppieren nach Termin", () => {
   assert.ok(!m.sameFilter({ ...saved, group: "none" }, saved));
 });
 
+test("«Für dich» filtert sichtbar auf die angemeldete Person, bis man selbst einen Standard speichert", () => {
+  const view = { id: "mine", layout: "mine", builtin: true };
+  assert.deepEqual(m.savedFilter(null, view, "a").who, ["a"]);
+  assert.deepEqual(m.savedFilter({ defaults: { mine: { who: [], group: "none" } } }, view, "a").who, []);
+  assert.deepEqual(m.savedFilter(null, { id: "board", layout: "board", builtin: true }, "a").who, []);
+});
+
 test("Filter: innerhalb oder, dazwischen und; Suche nach Titel und Nummer, auch der alten", () => {
   const list = [task(1, { assignees: ["a"] }), task(2, { type: "idea", tags: ["haus"] }), task(31, { due_date: m.addDays(-1) })];
   const hits = (f, q) => ids(list.filter((t) => m.matches(t, { ...none, ...f }, q)));
@@ -39,11 +46,11 @@ test("Darstellungen zeigen, was sie sollen", () => {
   const done = task(2, { completed: true, completed_at: m.addDays(0) });
   const mine = task(3, { assignees: ["a"] });
   const list = [old, done, mine, task(4)];
-  assert.deepEqual(ids(m.scope(list, "board", "a")), [2, 3, 4]);
-  assert.deepEqual(ids(m.scope(list, "list", "a")), [2, 3, 4]);
-  assert.deepEqual(ids(m.scope(list, "mine", "a")), [3]);
-  assert.deepEqual(ids(m.scope(list, "plan", "a")), [3, 4]);
-  assert.deepEqual(ids(m.scope(list, "archive", "a")), [1]);
+  assert.deepEqual(ids(m.scope(list, "board")), [2, 3, 4]);
+  assert.deepEqual(ids(m.scope(list, "list")), [2, 3, 4]);
+  assert.deepEqual(ids(m.scope(list, "mine")), [3, 4]);
+  assert.deepEqual(ids(m.scope(list, "plan")), [3, 4]);
+  assert.deepEqual(ids(m.scope(list, "archive")), [1]);
 });
 
 test("Gruppen: leere fehlen, Nicht zugewiesen zuletzt, mehrere Zuständige in jeder Bahn", () => {

@@ -3,16 +3,16 @@
  * Zeigt nur, was der Server für das angemeldete Konto liefert; Rechte prüft
  * ausschliesslich der Server.
  */
-import { tr, setLanguage } from "./i18n.js?v=0.9.1";
-import { PATH, addDays, key, dropChanges, toggled } from "./model.js?v=0.9.1";
-import { esc, icon, button } from "./util.js?v=0.9.1";
-import { DetailMixin, aliases } from "./detail.js?v=0.9.1";
-import { DragMixin } from "./drag.js?v=0.9.1";
-import { LayoutMixin } from "./layouts.js?v=0.9.1";
-import { ViewMixin } from "./viewbar.js?v=0.9.1";
+import { tr, setLanguage } from "./i18n.js?v=0.9.2";
+import { PATH, addDays, key, dropChanges, toggled } from "./model.js?v=0.9.2";
+import { esc, icon, button } from "./util.js?v=0.9.2";
+import { DetailMixin, aliases } from "./detail.js?v=0.9.2";
+import { DragMixin } from "./drag.js?v=0.9.2";
+import { LayoutMixin } from "./layouts.js?v=0.9.2";
+import { ViewMixin } from "./viewbar.js?v=0.9.2";
 
 const STATIC = "/family_tasks_static";
-const ASSETS = "0.9.1";
+const ASSETS = "0.9.2";
 // Jede Aufgabe hat eine eigene Adresse: /family-tasks/I-12.
 const BASE = "/family-tasks";
 const taskPath = (t) => `${BASE}/${key(t)}`;

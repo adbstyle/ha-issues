@@ -1,8 +1,8 @@
 // Reiter (gespeicherte Ansichten), Filterzeile wie in Jira und die Menüs dazu.
-import { tr, words } from "./i18n.js?v=0.9.1";
-import { toggled, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.9.1";
-import { TYPE_NAMES, VIS, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.9.1";
-import { DUE_NAMES } from "./layouts.js?v=0.9.1";
+import { tr, words } from "./i18n.js?v=0.9.2";
+import { toggled, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.9.2";
+import { TYPE_NAMES, VIS, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.9.2";
+import { DUE_NAMES } from "./layouts.js?v=0.9.2";
 
 const BUILTIN_NAMES = words({ Board: "Board", "Für dich": "Für dich", Zeitplan: "Zeitplan", Liste: "Liste", Archiv: "Archiv" });
 const CATS = words({ type: "Typ", status: "Status", tags: "Label", vis: "Sichtbarkeit", due: "Termin" });
@@ -17,7 +17,7 @@ export const ViewMixin = {
     return views.find((v) => v.id === this.view) || views[0];
   },
   saved() {
-    const filter = savedFilter(this.viewState, this.currentView());
+    const filter = savedFilter(this.viewState, this.currentView(), this.me?.id);
     // Wer nicht mehr zur Familie gehört, liesse sich sonst nicht abwählen.
     filter.who = filter.who.filter((id) => id === "none" || this.people.some((p) => p.id === id));
     return filter;

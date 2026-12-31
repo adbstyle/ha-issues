@@ -51,11 +51,13 @@ export function splitTabs(views, current, max = MAX_TABS) {
 }
 
 /** Der gespeicherte Standardfilter einer Ansicht, vollständig ausgefüllt. */
-export function savedFilter(state, view) {
+export function savedFilter(state, view, me) {
   const stored = (view.builtin ? state?.defaults?.[view.id] : view.filter) || {};
   const out = { group: view.layout === "mine" || view.layout === "plan" ? "due" : "none" };
   for (const k of LISTS) out[k] = [...(stored[k] || [])];
   if (stored.group) out.group = stored.group;
+  // «Für dich» ist ohne eigenen Standard auf die angemeldete Person gefiltert; abwählbar wie jeder Filter.
+  if (view.builtin && view.id === "mine" && !state?.defaults?.mine && me) out.who = [me];
   return out;
 }
 
@@ -75,10 +77,9 @@ export function matches(t, f, query = "") {
 }
 
 /** Was eine Darstellung überhaupt zeigt, noch ohne Filter. */
-export function scope(tasks, layout, me) {
+export function scope(tasks, layout) {
   if (layout === "archive") return tasks.filter(isArchived);
-  if (layout === "mine") return tasks.filter((t) => !t.completed && t.assignees.includes(me));
-  if (layout === "plan") return tasks.filter((t) => !t.completed);
+  if (layout === "mine" || layout === "plan") return tasks.filter((t) => !t.completed);
   return tasks.filter((t) => !isArchived(t));
 }
 
