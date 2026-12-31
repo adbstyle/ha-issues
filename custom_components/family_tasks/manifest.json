@@ -1,0 +1,21 @@
+{
+  "domain": "family_tasks",
+  "name": "Family tasks",
+  "codeowners": [
+    "@adbstyle"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "panel_custom",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/adbstyle/ha-issues",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/adbstyle/ha-issues/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.8.0"
+}

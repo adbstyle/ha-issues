@@ -1,0 +1,12 @@
+# Linux/macOS, Python 3.14. pytest-homeassistant legt die HA-Version fest.
+# Auf macOS vorher: export CXXFLAGS="-isysroot $(xcrun --show-sdk-path) -I$(xcrun --show-sdk-path)/usr/include/c++/v1"
+pytest-homeassistant==2026.12.3
+habluetooth==7.2.1
+home-assistant-frontend==20261125.7
+gazetteer-matcher==1.1.0
+hassil==3.13.1
+home-assistant-intents==2026.12.1
+mcp==2.3.0
+aiohttp-sse==2.2.0
+pymicro-vad==1.0.1
+pyspeex-noise==1.0.2

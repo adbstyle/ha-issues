@@ -1,0 +1,794 @@
+"""Jede Schnittstelle mit Admin, zweitem Elternkonto, Kind, Fremdkonto und ohne Konto.
+
+Alle Daten sind erfunden.
+"""
+
+from datetime import date, datetime
+import json
+import logging
+import re
+from pathlib import Path
+
+import pytest
+from pytest_homeassistant.common import CLIENT_ID, MockConfigEntry, MockUser, async_mock_service
+
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.helpers import llm
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+
+from custom_components.family_tasks.board import Board, Denied, Invalid, NotFound, mentioned, next_due
+from custom_components.family_tasks.reminders import async_send_reminders
+
+DOMAIN = "family_tasks"
+SECRET = "Geheimnis-Drache"
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(autouse=True)
+def _custom(enable_custom_integrations):
+    return
+
+
+@pytest.fixture
+async def users(hass: HomeAssistant):
+    admin_group = await hass.auth.async_get_group("system-admin")
+    user_group = await hass.auth.async_get_group("system-users")
+    return {
+        name: MockUser(name=name, groups=[group]).add_to_hass(hass)
+        for name, group in (
+            ("merlin", admin_group), ("morgana", user_group), ("kind", user_group), ("gast", user_group),
+        )
+    }
+
+
+@pytest.fixture
+async def entry(hass: HomeAssistant, users):
+    assert await async_setup_component(hass, "homeassistant", {})
+    hass.config.language = "de"
+    entry = MockConfigEntry(domain=DOMAIN, data={
+        "members": [users[n].id for n in ("merlin", "morgana", "kind")],
+        "parents": [users[n].id for n in ("merlin", "morgana")],
+    })
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+@pytest.fixture
+def board(entry) -> Board:
+    return entry.runtime_data
+
+
+@pytest.fixture
+async def tasks(board, users):
+    """Je eine Aufgabe pro Sichtbarkeit, erstellt vom Admin, plus eine private des Kindes."""
+    out = {}
+    for vis in ("privat", "eltern", "familie"):
+        out[vis] = (await board.add(users["merlin"], {"title": f"{SECRET} {vis}", "visibility": vis}))["id"]
+    out["kind_privat"] = (await board.add(users["kind"], {"title": "Kind geheim", "visibility": "privat"}))["id"]
+    return out
+
+
+SEES = {
+    "merlin": {"privat", "eltern", "familie"},
+    "morgana": {"eltern", "familie"},
+    "kind": {"familie", "kind_privat"},
+}
+
+
+def _keys(tasks, items):
+    back = {v: k for k, v in tasks.items()}
+    return {back[t["id"]] for t in items}
+
+
+async def _token(hass, user):
+    refresh = await hass.auth.async_create_refresh_token(user, CLIENT_ID)
+    return hass.auth.async_create_access_token(refresh)
+
+
+# ---------- Board ----------
+async def test_visibility_matrix(board, users, tasks):
+    for name, expected in SEES.items():
+        assert _keys(tasks, board.tasks(users[name])) == expected, name
+
+
+async def test_no_user_and_stranger_get_nothing(board, users, tasks):
+    for user in (None, users["gast"]):
+        with pytest.raises(Denied):
+            board.tasks(user)
+        with pytest.raises(Denied):
+            board.task(user, tasks["familie"])
+        with pytest.raises(Denied):
+            await board.add(user, {"title": "x"})
+        with pytest.raises(Denied):
+            await board.update(user, tasks["familie"], {"title": "x"})
+        with pytest.raises(Denied):
+            await board.delete(user, tasks["familie"])
+        with pytest.raises(Denied):
+            await board.add_subtask(user, tasks["familie"], "x")
+        with pytest.raises(Denied):
+            await board.set_ai_access(user, True)
+        with pytest.raises(Denied):
+            await board.people(user)
+
+
+async def test_inactive_user_loses_access(board, users, tasks):
+    users["kind"].is_active = False
+    with pytest.raises(Denied):
+        board.tasks(users["kind"])
+
+
+async def test_invisible_is_not_found_for_every_write(board, users, tasks):
+    hidden = tasks["eltern"]
+    for call in (
+        board.update(users["kind"], hidden, {"title": "x"}),
+        board.delete(users["kind"], hidden),
+        board.add_subtask(users["kind"], hidden, "x"),
+        board.update_subtask(users["kind"], hidden, "x", completed=True),
+        board.delete_subtask(users["kind"], hidden, "x"),
+    ):
+        with pytest.raises(NotFound):
+            await call
+    with pytest.raises(NotFound):
+        board.task(users["kind"], hidden)
+    # Auch der Admin kommt nicht an die private Aufgabe des Kindes.
+    with pytest.raises(NotFound):
+        board.task(users["merlin"], tasks["kind_privat"])
+
+
+async def test_defaults(board, users):
+    assert (await board.add(users["morgana"], {"title": "a"}))["visibility"] == "eltern"
+    assert (await board.add(users["kind"], {"title": "b"}))["visibility"] == "familie"
+
+
+async def test_only_creator_changes_visibility(board, users, tasks):
+    with pytest.raises(Denied):
+        await board.update(users["morgana"], tasks["familie"], {"visibility": "eltern"})
+    # Gleicher Wert zählt nicht als Änderung.
+    await board.update(users["morgana"], tasks["familie"], {"visibility": "familie", "title": "neu"})
+    assert (await board.update(users["merlin"], tasks["familie"], {"visibility": "privat"}))["visibility"] == "privat"
+
+
+async def test_assignees_must_see_the_task(board, users, tasks):
+    kind, morgana = users["kind"].id, users["morgana"].id
+    with pytest.raises(Invalid):
+        await board.update(users["merlin"], tasks["eltern"], {"assignees": [kind]})
+    with pytest.raises(Invalid):
+        await board.add(users["merlin"], {"title": "x", "assignees": [users["gast"].id]})
+    await board.update(users["merlin"], tasks["familie"], {"assignees": [kind, morgana]})
+    with pytest.raises(Invalid):
+        await board.update(users["merlin"], tasks["familie"], {"visibility": "eltern"})
+    assert board.task(users["kind"], tasks["familie"])["visibility"] == "familie"
+
+
+async def test_delete_rights(board, users, tasks):
+    with pytest.raises(Denied):
+        await board.delete(users["kind"], tasks["familie"])
+    await board.delete(users["morgana"], tasks["familie"])
+    await board.delete(users["kind"], tasks["kind_privat"])
+
+
+async def test_fields_subtasks_history(board, users, tasks):
+    tid = tasks["familie"]
+    task = await board.update(users["morgana"], tid, {
+        "follow_up": "2027-01-05", "waiting_for": "Amt", "tags": ["Garten"], "due_date": "2027-01-10",
+    })
+    assert task["follow_up"] == "2027-01-05" and task["waiting_for"] == "Amt" and task["tags"] == ["garten"]
+    task = await board.add_subtask(users["kind"], tid, "Teil")
+    sid = task["subtasks"][0]["id"]
+    task = await board.update_subtask(users["kind"], tid, sid, completed=True)
+    assert task["history"][-1]["action"] == "subtask_completed"
+    task = await board.delete_subtask(users["kind"], tid, sid)
+    assert task["subtasks"] == []
+
+
+async def test_columns(board, users, tasks):
+    tid = tasks["familie"]
+    assert board.task(users["kind"], tid)["status"] == "offen"
+    assert (await board.update(users["kind"], tid, {"status": "laufend"}))["status"] == "laufend"
+    with pytest.raises(NotFound):
+        await board.update(users["kind"], tasks["eltern"], {"status": "wartet"})
+
+
+async def test_comments(hass, board, users, tasks, hass_ws_client):
+    tid = tasks["familie"]
+    task = await board.add_comment(users["kind"], tid, "  Mach ich  ")
+    cid = task["comments"][0]["id"]
+    assert task["comments"][0]["text"] == "Mach ich"
+    with pytest.raises(Denied):
+        await board.delete_comment(users["merlin"], tid, cid)
+    with pytest.raises(Invalid):
+        await board.add_comment(users["kind"], tid, "   ")
+    for user in (None, users["gast"]):
+        with pytest.raises(Denied):
+            await board.add_comment(user, tid, "x")
+    client = await _ws(hass, hass_ws_client, users["kind"])
+    hidden = tasks["eltern"]
+    reply = await _send(client, "comment/add", task_id=hidden, text="x")
+    assert reply["error"]["code"] == "not_found"
+    reply = await _send(client, "comment/delete", task_id=hidden, comment_id=cid)
+    assert reply["error"]["code"] == "not_found"
+    await board.set_ai_access(users["kind"], True)
+    api = await llm.async_get_api(hass, DOMAIN, _context(users["kind"]))
+    with pytest.raises(NotFound):
+        await api.async_call_tool(llm.ToolInput(f"{DOMAIN}__add_comment", {"task_id": hidden, "text": "x"}))
+    result = await api.async_call_tool(llm.ToolInput(f"{DOMAIN}__add_comment", {"task_id": tid, "text": "y"}))
+    assert [c["by"] for c in result.data["result"]["comments"]] == ["kind", "kind"]
+    assert (await board.delete_comment(users["kind"], tid, cid))["comments"][0]["text"] == "y"
+
+
+@pytest.mark.parametrize("bad", [
+    {"due_date": "2027-02-30"}, {"due_time": "25:00"}, {"priority": 9}, {"title": "  "},
+    {"visibility": "alle"}, {"status": "irgendwo"}, {"created_by": "x"}, {f"{SECRET}": 1},
+])
+async def test_invalid_input_does_not_echo_values(board, users, tasks, bad):
+    with pytest.raises(Invalid) as err:
+        await board.update(users["merlin"], tasks["familie"], bad)
+    assert SECRET not in str(err.value)
+
+
+async def test_persisted_with_version_and_survives_reload(hass, entry, board, users, tasks, hass_storage):
+    stored = hass_storage[DOMAIN]
+    assert stored["version"] == 1 and len(stored["data"]["tasks"]) == 4
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert _keys(tasks, entry.runtime_data.tasks(users["morgana"])) == SEES["morgana"]
+
+
+async def test_no_entities_and_no_content_events(hass, entry, users):
+    seen = []
+    hass.bus.async_listen("*", lambda event: seen.append(json.dumps(event.as_dict(), default=str)))
+    before = set(hass.states.async_entity_ids())
+    await entry.runtime_data.add(users["merlin"], {"title": SECRET})
+    await hass.async_block_till_done()
+    assert set(hass.states.async_entity_ids()) == before
+    assert not [e for e in seen if SECRET in e]
+
+
+# ---------- WebSocket ----------
+async def _ws(hass, hass_ws_client, user):
+    return await hass_ws_client(hass, await _token(hass, user))
+
+
+async def _send(client, type_, **data):
+    await client.send_json_auto_id({"type": f"{DOMAIN}/{type_}", **data})
+    return await client.receive_json()
+
+
+async def test_websocket_subscribe_per_user(hass, entry, users, tasks, hass_ws_client):
+    for name, expected in SEES.items():
+        client = await _ws(hass, hass_ws_client, users[name])
+        assert (await _send(client, "subscribe"))["success"]
+        event = (await client.receive_json())["event"]
+        assert _keys(tasks, event["tasks"]) == expected, name
+        assert event["me"]["id"] == users[name].id
+        assert {p["name"] for p in event["people"]} == {"merlin", "morgana", "kind"}
+    client = await _ws(hass, hass_ws_client, users["gast"])
+    reply = await _send(client, "subscribe")
+    assert reply["error"]["code"] == "unauthorized"
+
+
+async def test_websocket_push_is_filtered(hass, board, users, tasks, hass_ws_client):
+    client = await _ws(hass, hass_ws_client, users["kind"])
+    await _send(client, "subscribe")
+    await client.receive_json()
+    await board.add(users["merlin"], {"title": f"{SECRET} neu", "visibility": "privat"})
+    event = (await client.receive_json())["event"]
+    assert _keys(tasks, event["tasks"]) == SEES["kind"]
+    # Wird eine Aufgabe zurückgezogen, verschwindet sie beim Kind.
+    await board.update(users["merlin"], tasks["familie"], {"visibility": "eltern"})
+    event = (await client.receive_json())["event"]
+    assert _keys(tasks, event["tasks"]) == {"kind_privat"}
+
+
+async def test_websocket_writes(hass, entry, users, tasks, hass_ws_client):
+    kind = await _ws(hass, hass_ws_client, users["kind"])
+    hidden = tasks["eltern"]
+    for type_, data in (
+        ("update", {"task_id": hidden, "data": {"title": "x"}}),
+        ("delete", {"task_id": hidden}),
+        ("subtask/add", {"task_id": hidden, "title": "x"}),
+        ("subtask/update", {"task_id": hidden, "subtask_id": "x", "completed": True}),
+        ("subtask/delete", {"task_id": hidden, "subtask_id": "x"}),
+    ):
+        assert (await _send(kind, type_, **data))["error"]["code"] == "not_found", type_
+    assert (await _send(kind, "add", data={"title": "Vom Kind"}))["result"]["visibility"] == "familie"
+    gast = await _ws(hass, hass_ws_client, users["gast"])
+    for type_, data in (
+        ("add", {"data": {"title": "x"}}), ("ai_access", {"enabled": True}),
+        ("delete", {"task_id": tasks["familie"]}),
+    ):
+        assert (await _send(gast, type_, **data))["error"]["code"] == "unauthorized", type_
+
+
+async def test_reload_tells_clients_to_resubscribe(hass, entry, users, hass_ws_client):
+    client = await _ws(hass, hass_ws_client, users["morgana"])
+    await _send(client, "subscribe")
+    await client.receive_json()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert (await client.receive_json())["event"] == {"reload": True}
+
+
+# ---------- LLM-API ----------
+def _context(user):
+    return llm.LLMContext(
+        platform="test", context=Context(user_id=user.id) if user else None,
+        language="*", assistant="conversation", device_id=None,
+    )
+
+
+async def test_llm_needs_opt_in(hass, board, users, tasks):
+    async def tools(user, api_id=DOMAIN):
+        return (await llm.async_get_api(hass, api_id, _context(user))).tools
+
+    for user in (None, users["gast"], users["merlin"], users["kind"]):
+        assert await tools(user) == []
+    await board.set_ai_access(users["kind"], True)
+    assert await tools(users["kind"])
+    assert await tools(users["merlin"]) == []
+
+
+async def test_llm_does_not_break_merged_apis(hass, board, users):
+    """«Alle APIs» im MCP-Server von HA darf an einem Konto ohne Freigabe nicht scheitern."""
+    every = [api.id for api in llm.async_get_apis(hass)]
+    api = await llm.async_get_api(hass, every, _context(users["merlin"]))
+    assert not [t for t in api.tools if t.name.startswith("family_tasks")]
+
+
+async def test_llm_tools_are_filtered_and_recheck(hass, board, users, tasks):
+    await board.set_ai_access(users["kind"], True)
+    api = await llm.async_get_api(hass, DOMAIN, _context(users["kind"]))
+
+    async def call(name, **args):
+        return (await api.async_call_tool(llm.ToolInput(f"{DOMAIN}__{name}", args))).data["result"]
+
+    assert _keys(tasks, await call("get_tasks")) == SEES["kind"]
+    for name, args in (
+        ("get_task", {}), ("update_task", {"completed": True}), ("delete_task", {}),
+        ("add_subtask", {"title": "x"}), ("update_subtask", {"subtask_id": "x"}),
+    ):
+        with pytest.raises(NotFound):
+            await call(name, task_id=tasks["eltern"], **args)
+    added = await call("add_task", title="Per KI", assignees=["Kind"])
+    assert added["assignees"] == ["kind"] and added["created_by"] == "kind"
+    # Freigabe zurückgezogen: auch eine bereits geholte API gibt nichts mehr.
+    await board.set_ai_access(users["kind"], False)
+    with pytest.raises(Denied):
+        await call("get_tasks")
+
+
+# ---------- MCP über HTTP ----------
+async def _mcp(client, token, method, params=None):
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return await client.post(
+        "/api/family_tasks/mcp", headers=headers,
+        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
+    )
+
+
+async def test_mcp_endpoint(hass, board, users, tasks, hass_client_no_auth):
+    client = await hass_client_no_auth()
+    assert (await _mcp(client, None, "tools/list")).status == 401
+    kind = await _token(hass, users["kind"])
+    assert (await _mcp(client, kind, "tools/list")).status == 403
+    await board.set_ai_access(users["kind"], True)
+
+    init = await (await _mcp(client, kind, "initialize", {"protocolVersion": "2025-03-26"})).json()
+    assert init["result"]["protocolVersion"] == "2025-03-26"
+    listed = await (await _mcp(client, kind, "tools/list")).json()
+    names = {t["name"] for t in listed["result"]["tools"]}
+    assert len(names) == 8
+    add = next(t for t in listed["result"]["tools"] if t["name"].endswith("add_task"))
+    assert add["inputSchema"]["required"] == ["title"]
+
+    reply = await (await _mcp(client, kind, "tools/call", {"name": f"{DOMAIN}__get_tasks"})).json()
+    text = reply["result"]["content"][0]["text"]
+    assert f"{SECRET} familie" in text and f"{SECRET} eltern" not in text and f"{SECRET} privat" not in text
+
+    reply = await (await _mcp(client, kind, "tools/call", {
+        "name": f"{DOMAIN}__get_task", "arguments": {"task_id": tasks["privat"]},
+    })).json()
+    assert reply["result"]["isError"]
+    reply = await (await _mcp(client, kind, "tools/call", {
+        "name": f"{DOMAIN}__add_task", "arguments": {"title": 5},
+    })).json()
+    assert reply["result"]["isError"]
+
+    gast = await _token(hass, users["gast"])
+    assert (await _mcp(client, gast, "tools/list")).status == 403
+
+
+async def test_ha_mcp_server_path_is_admin_only(hass, board, users, hass_client_no_auth):
+    """Beleg für den HA-Quellcode: /api/mcp/<id> lässt Nicht-Admins nicht zu."""
+    assert await async_setup_component(hass, "mcp_server", {})
+    await board.set_ai_access(users["kind"], True)
+    client = await hass_client_no_auth()
+    resp = await client.post(
+        f"/api/mcp/{DOMAIN}",
+        headers={"Authorization": f"Bearer {await _token(hass, users['kind'])}",
+                 "Accept": "application/json"},
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+    )
+    assert resp.status == 403
+
+
+# ---------- Oberfläche und Einrichtung ----------
+async def test_panel_is_for_everyone_and_removed_on_unload(hass, entry):
+    panel = hass.data["frontend_panels"]["family-tasks"]
+    assert panel.require_admin is False
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert "family-tasks" not in hass.data["frontend_panels"]
+    assert DOMAIN not in {a.id for a in llm.async_get_apis(hass)}
+
+
+async def test_config_flow(hass, users):
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    bad = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"members": [users["merlin"].id], "parents": [users["morgana"].id]}
+    )
+    assert bad["errors"] == {"parents": "parents"}
+    ok = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"members": [users["merlin"].id, users["kind"].id], "parents": [users["merlin"].id]}
+    )
+    assert ok["type"] == "create_entry"
+
+
+async def test_channels(board, users):
+    merlin = users["merlin"]
+    entry = "Gärtner, Herr Moos: Signal «Kraut»"
+    task = await board.add(merlin, {"title": "Hecke", "due_date": "2026-12-01", "channels": [f"  {entry}  "],
+                                    "repeat": {"every": 1, "unit": "month"}})
+    assert task["channels"] == [entry]
+    await board.update(merlin, task["id"], {"completed": True})
+    assert [t["channels"] for t in board.tasks(merlin) if not t["completed"]] == [[entry]]
+    with pytest.raises(Invalid):
+        await board.update(merlin, task["id"], {"channels": [""]})
+
+
+# ---------- Übernahme ----------
+
+ISSUE = """---
+id: 20260101-drachen
+titel: "Drachenstall: ausmisten"
+typ: idee
+status: verworfen
+prio: hoch
+bereich: haus
+zustaendig: [merlin, alle]
+betrifft: [kind]
+erstellt: 2026-01-01
+faellig: 2026-02-01
+aktualisiert: 2026-03-04
+von: merlin
+wartet_auf: "Zauberer"
+kanal: ["Fee, Gute: Signal «Staub»"]
+verknuepft: [20260101-besen]
+tags: [stall]
+---
+
+## Worum geht es
+
+Es riecht.
+
+## Erledigt, wenn
+
+- [x] Mist weg
+- [ ] Fenster auf,
+  und zwar weit
+
+## Nächster Schritt
+
+Noch festzulegen.
+
+## Verlauf
+
+- 2026-01-02 (morgana): Besen geholt
+"""
+
+
+async def test_reopen_keeps_hidden_follow_up(board, users):
+    merlin, kind = users["merlin"], users["kind"]
+    task = await board.add(merlin, {"title": SECRET, "visibility": "privat", "repeat": {"every": 1, "unit": "week"}})
+    await board.update(merlin, task["id"], {"completed": True})
+    await board.update(merlin, task["id"], {"visibility": "familie"})
+    await board.update(kind, task["id"], {"completed": False})
+    assert len(board.tasks(merlin)) == 2
+
+async def test_reminder_recipients(hass, board, users, caplog):
+    for name, device in (("merlin", "Kristall"), ("morgana", "Spiegel"), ("kind", "Spiegel")):
+        MockConfigEntry(domain="mobile_app", data={"user_id": users[name].id, "device_name": device}).add_to_hass(hass)
+    ambiguous = async_mock_service(hass, "notify", "mobile_app_spiegel")
+
+    async def broken(call):
+        raise RuntimeError("offline")
+
+    hass.services.async_register("notify", "mobile_app_kristall", broken)
+    now = dt_util.utcnow()
+    task = {"title": SECRET, "visibility": "familie", "remind": 0, "due_date": dt_util.as_local(now).date().isoformat(), "due_time": "00:00"}
+    await board.add(users["merlin"], {**task, "assignees": [users["merlin"].id, users["morgana"].id]})
+    await async_send_reminders(hass, board, now)
+    await hass.async_block_till_done()
+    assert ambiguous == []
+    # Nur ohne Debug-Protokoll: dort schreibt HA selbst jeden Dienstaufruf mit.
+    assert not [r for r in caplog.records if r.levelno >= logging.INFO and SECRET in r.getMessage() + str(r.exc_info)]
+
+    sent = async_mock_service(hass, "notify", "mobile_app_kristall")
+    await hass.auth.async_update_user(users["merlin"], is_active=False)
+    board._tasks[next(iter(board._tasks))].pop("reminded")
+    await async_send_reminders(hass, board, now)
+    assert sent == []
+
+async def test_stale_assignee_is_dropped(board, users):
+    merlin, morgana = users["merlin"], users["morgana"]
+    task = await board.add(merlin, {"title": "Kessel", "assignees": [morgana.id]})
+    board.parents.discard(morgana.id)
+    done = await board.update(merlin, task["id"], {"assignees": [morgana.id, merlin.id]})
+    assert done["assignees"] == [merlin.id]
+
+async def test_moved_date_moves_the_repeat_day(board, users):
+    merlin = users["merlin"]
+    task = await board.add(merlin, {"title": "Miete", "due_date": "2030-02-28", "repeat": {"every": 1, "unit": "month", "day": 31}})
+    same = await board.update(merlin, task["id"], {"repeat": {"every": 1, "unit": "month"}})
+    assert same["repeat"]["day"] == 31
+    moved = await board.update(merlin, task["id"], {"due_date": "2030-02-10"})
+    assert "day" not in moved["repeat"]
+
+async def test_ai_access_ends_with_membership(hass, board, users):
+    await board.set_ai_access(users["kind"], True)
+    for members in (["merlin"], ["merlin", "kind"]):
+        again = Board(hass, [users[n].id for n in members], [users["merlin"].id])
+        await again.async_load()
+    assert again.me(users["kind"])["ai_access"] is False
+
+async def test_mcp_rejects_odd_params(hass, board, users, hass_client, hass_access_token):
+    client = await hass_client()
+    response = await client.post("/api/family_tasks/mcp", json={"id": 1, "method": "initialize", "params": [1]})
+    assert response.status == 400
+
+# ---------- Wiederholung und Erinnerungen ----------
+def test_next_due_keeps_month_day():
+    feb, repeat = next_due("2027-01-31", {"every": 1, "unit": "month"}, date(2027, 1, 31))
+    assert feb == "2027-02-28"
+    assert next_due(feb, repeat, date(2027, 2, 28))[0] == "2027-03-31"
+    # Überfällig: direkt auf den nächsten Termin in der Zukunft.
+    assert next_due("2027-01-04", {"every": 1, "unit": "week"}, date(2027, 1, 20))[0] == "2027-01-25"
+
+
+async def test_repeat_spawns_once_and_undo_removes_it(board, users):
+    merlin = users["merlin"]
+    task = await board.add(merlin, {"title": "Kessel putzen", "due_date": "2026-12-01", "visibility": "privat",
+                                    "repeat": {"every": 1, "unit": "week"}})
+    await board.add_subtask(merlin, task["id"], "Besen")
+    done = await board.update(merlin, task["id"], {"completed": True})
+    assert done["repeat"] is None
+    (follow,) = [t for t in board.tasks(merlin) if not t["completed"]]
+    assert follow["repeat"] == {"every": 1, "unit": "week"} and follow["visibility"] == "privat"
+    assert follow["due_date"] > dt_util.now().date().isoformat()
+    assert [s["completed"] for s in follow["subtasks"]] == [False]
+    assert board.tasks(users["morgana"]) == []
+    again = await board.update(merlin, task["id"], {"completed": False})
+    assert again["repeat"] == {"every": 1, "unit": "week"} and len(board.tasks(merlin)) == 1
+
+
+async def test_reminders_reach_only_allowed_devices_once(hass, board, users):
+    calls = {}
+    for name in ("merlin", "morgana", "kind"):
+        MockConfigEntry(domain="mobile_app", data={"user_id": users[name].id, "device_name": f"Handy {name}"}).add_to_hass(hass)
+        calls[name] = async_mock_service(hass, "notify", f"mobile_app_handy_{name}")
+    base = {"due_date": "2027-01-10", "due_time": "12:00", "remind": 60}
+    await board.add(users["merlin"], {**base, "title": "Eltern-Sache", "visibility": "eltern",
+                                      "assignees": [users["morgana"].id]})
+    await board.add(users["kind"], {**base, "title": "Geheim", "visibility": "privat"})
+    zone = dt_util.get_default_time_zone()
+    await async_send_reminders(hass, board, datetime(2027, 1, 10, 10, 59, tzinfo=zone))
+    assert not any(calls.values())
+    for _ in range(2):
+        await async_send_reminders(hass, board, datetime(2027, 1, 10, 11, 0, tzinfo=zone))
+    assert [c.data["title"] for c in calls["morgana"]] == ["Eltern-Sache"]
+    assert [c.data["title"] for c in calls["kind"]] == ["Geheim"]
+    # Die Nachricht öffnet direkt die Aufgabe.
+    number = next(t["number"] for t in board.tasks(users["kind"]) if t["title"] == "Geheim")
+    assert calls["kind"][0].data["data"] == {"url": f"/family-tasks/AUF-{number}", "clickAction": f"/family-tasks/AUF-{number}"}
+    assert calls["merlin"] == []
+
+
+# ---------- Nummern und Verknüpfungen ----------
+async def test_numbers_unique_and_never_reused(board, users, tasks):
+    numbers = [t["number"] for t in board.tasks(users["merlin"])]
+    assert len(set(numbers)) == len(numbers)
+    last = await board.add(users["merlin"], {"title": "eins"})
+    await board.delete(users["merlin"], last["id"])
+    assert (await board.add(users["merlin"], {"title": "zwei"}))["number"] == last["number"] + 1
+
+
+async def test_load_numbers_old_tasks_by_creation(hass, users, entry, hass_storage):
+    hass_storage[DOMAIN] = {
+        "version": 1, "key": DOMAIN,
+        "data": {"tasks": {
+            key: {"id": key, "title": key, "visibility": "familie", "created_by": users["merlin"].id,
+                  "created_at": created, "completed": False, "assignees": [], "subtasks": [], "history": []}
+            for key, created in (("neu", "2026-02-01"), ("alt", "2026-01-01"))
+        }},
+    }
+    board = Board(hass, [users["merlin"].id], [users["merlin"].id])
+    await board.async_load()
+    assert {t["title"]: (t["number"], t["links"]) for t in board.tasks(users["merlin"])} == {
+        "alt": (1, []), "neu": (2, []),
+    }
+    assert hass_storage[DOMAIN]["data"]["next_number"] == 3
+
+
+async def test_links_only_visible_to_who_sees_both(board, users, tasks):
+    family, private = tasks["familie"], tasks["privat"]
+    await board.add_link(users["merlin"], family, private, "blockiert")
+    assert board.task(users["merlin"], family)["links"] == [{"id": private, "type": "blockiert"}]
+    for name in ("morgana", "kind"):
+        assert board.task(users[name], family)["links"] == []
+        assert private not in json.dumps(board.tasks(users[name]))
+        with pytest.raises(NotFound):
+            await board.delete_link(users[name], family, private)
+        with pytest.raises(NotFound):
+            await board.add_link(users[name], family, private, "haengt")
+
+
+async def test_link_replaced_and_removed_with_task(board, users, tasks):
+    a, b = tasks["familie"], tasks["eltern"]
+    await board.add_link(users["merlin"], a, b, "blockiert")
+    await board.add_link(users["merlin"], b, a, "haengt")
+    assert board.task(users["merlin"], b)["links"] == [{"id": a, "type": "haengt"}]
+    assert board.task(users["merlin"], a)["links"] == [{"id": b, "type": "haengt"}]
+    with pytest.raises(Invalid):
+        await board.add_link(users["merlin"], a, a, "haengt")
+    with pytest.raises(Invalid):
+        await board.add_link(users["merlin"], a, b, "quatsch")
+    await board.delete(users["merlin"], a)
+    assert board.task(users["merlin"], b)["links"] == []
+
+
+async def test_blocked_task_shows_who_blocks_it(board, users, tasks):
+    family, private = tasks["familie"], tasks["privat"]
+    other = (await board.add(users["merlin"], {"title": "Ziel", "visibility": "familie"}))["id"]
+    await board.add_link(users["merlin"], private, other, "blockiert")
+    await board.add_link(users["merlin"], family, other, "blockiert")
+    assert {l["id"] for l in board.task(users["merlin"], other)["links"]} == {private, family}
+    seen = {t["id"]: t["links"] for t in board.tasks(users["morgana"])}
+    assert seen[other] == [{"id": family, "type": "blockiert_von"}]
+
+
+async def test_completed_recurring_task_gets_successor(board, users):
+    await board.add(users["merlin"], {
+        "title": "Grüngut", "completed": True, "due_date": "2027-01-04",
+        "repeat": {"every": 1, "unit": "week"},
+    })
+    assert sorted(t["completed"] for t in board.tasks(users["merlin"]) if t["title"] == "Grüngut") == [False, True]
+
+
+async def test_recurring_without_date_or_at_end_of_calendar(board, users):
+    weekly = {"every": 1, "unit": "week"}
+    await board.add(users["merlin"], {"title": "Ohne Frist", "completed": True, "repeat": weekly})
+    await board.add(users["merlin"], {
+        "title": "Ewig", "completed": True, "due_date": "9999-12-30", "repeat": weekly,
+    })
+    titles = [t["title"] for t in board.tasks(users["merlin"])]
+    assert (titles.count("Ohne Frist"), titles.count("Ewig")) == (2, 1)
+
+
+async def test_impossible_reminder_does_not_stop_the_others(board, users):
+    await board.add(users["merlin"], {"title": "Uralt", "due_date": "0001-01-01", "due_time": "00:00", "remind": 1440})
+    await board.add(users["merlin"], {"title": "Heute", "due_date": "2027-01-04", "due_time": "09:00", "remind": 0})
+    now = datetime(2027, 1, 4, 9, 0, tzinfo=dt_util.get_default_time_zone())
+    assert [title for _, title, _, _ in await board.take_due_reminders(now)] == ["Heute"]
+
+
+def test_mention_names():
+    people = [{"id": i, "name": n} for i, n in (("1", "Merlin"), ("2", "Anna Maria"), ("3", "Anna"), ("4", "Jörg Muster"), ("5", "Jörg Beispiel"))]
+    assert mentioned("@merlin, schau mal (@ANNA MARIA) @Merlin.", people) == ["1", "2"]
+    assert mentioned("@Anna Meier", people) == ["3"]
+    assert mentioned("@Jörg? @Jörg Muster!", people) == ["4"]  # Vorname allein ist nicht eindeutig
+    assert mentioned("mail@merlin.ch https://x.ch/@merlin @merlins @anna-lena", people) == []
+
+
+async def test_mention_pushes_only_to_who_sees(hass, board, users, tasks, hass_ws_client):
+    calls = {}
+    for name in ("merlin", "morgana", "kind", "gast"):
+        MockConfigEntry(domain="mobile_app", data={"device_name": f"handy_{name}", "user_id": users[name].id}).add_to_hass(hass)
+        calls[name] = async_mock_service(hass, "notify", f"mobile_app_handy_{name}")
+
+    async def comment(who, vis, text):
+        task = await board.add_comment(users[who], tasks[vis], text)
+        await hass.async_block_till_done()
+        sent = {n: [c.data for c in calls[n]] for n in calls if calls[n]}
+        for c in calls.values():
+            c.clear()
+        return task["comments"][-1], sent
+
+    # Sich selbst und Fremde erwähnen löst nichts aus.
+    saved, sent = await comment("merlin", "familie", "@merlin @gast @kind  schau\n bitte")
+    assert set(sent) == {"kind"}
+    assert saved["mentions"] == [users["merlin"].id, users["kind"].id]
+    push = sent["kind"][0]
+    assert push["title"] == f"{SECRET} familie"
+    assert push["message"] == "merlin hat dich erwähnt: @merlin @gast @kind schau bitte"
+    assert push["data"]["url"].startswith("/family-tasks/AUF-")
+
+    # Wer die Aufgabe nicht sieht, bekommt nichts.
+    for vis, expected in (("eltern", {"morgana"}), ("privat", set())):
+        saved, sent = await comment("merlin", vis, "@morgana @kind")
+        assert set(sent) == expected, vis
+        assert saved.get("mentions", []) == [users[n].id for n in expected]
+
+    # Lange Kommentare werden gekürzt; ohne «@Name» kommt keine Meldung.
+    _, sent = await comment("morgana", "familie", "@kind " + "x" * 500)
+    assert len(sent["kind"][0]["message"]) < 220 and sent["kind"][0]["message"].endswith("…")
+    saved, sent = await comment("morgana", "familie", "kind weiss Bescheid")
+    assert not sent and "mentions" not in saved
+
+    # Über die Oberfläche und über Claude genauso.
+    client = await _ws(hass, hass_ws_client, users["kind"])
+    assert (await _send(client, "comment/add", task_id=tasks["familie"], text="@morgana"))["success"]
+    await hass.async_block_till_done()
+    assert len(calls["morgana"]) == 1
+    await board.set_ai_access(users["kind"], True)
+    api = await llm.async_get_api(hass, DOMAIN, _context(users["kind"]))
+    result = await api.async_call_tool(llm.ToolInput(f"{DOMAIN}__add_comment", {"task_id": tasks["familie"], "text": "@merlin"}))
+    await hass.async_block_till_done()
+    assert len(calls["merlin"]) == 1
+    assert result.data["result"]["comments"][-1]["mentions"] == ["merlin"]
+
+
+def test_every_german_text_has_english():
+    """Jeder Text, den die Oberfläche übersetzen lässt, steht in i18n.js."""
+    front = ROOT / "custom_components/family_tasks/frontend"
+    known = set(re.findall(r'^  "((?:[^"\\]|\\.)*)": ', (front / "i18n.js").read_text(), re.M))
+    panel = (front / "family-tasks-panel.js").read_text()
+    used = set(re.findall(r'\btr\("((?:[^"\\]|\\.)*)"', panel))
+    for table in re.findall(r"^const \w+ = words\((.*?)\);$", panel, re.M | re.S):
+        # In Objekten zählen nur die Werte, in Listen jeder Eintrag.
+        pattern = r':\s*"([^"]*)"' if table.startswith("{") else r'"([^"]*)"'
+        used |= {v for v in re.findall(pattern, table) if v}
+    # Auch beide Zweige von tr(a ? "…" : "…").
+    for choice in re.findall(r'\btr\(([^()"]*\?\s*"[^"]*"\s*:\s*"[^"]*")', panel):
+        used |= set(re.findall(r'[?:]\s*"([^"]*)"', choice))
+    # Und die Listen, deren Texte als tr(l) übersetzt werden: ["head", "Titel"], ["labels", "square", "Labels"].
+    used |= set(re.findall(r'\["[\w-]+", (?:"[\w-]+", )?"([A-ZÄÖÜ][^"]*)"\]', panel))
+    # Feldnamen in «Ungültig: …».
+    used |= {"Eingabe", "Verknüpfung"}
+    for server in ("board.py", "websocket.py"):
+        code = (front.parent / server).read_text()
+        used |= set(re.findall(r'(?<![.\w])(?:Denied|NotFound|Invalid)\("([^"{]+)"\)', code))
+        used |= set(re.findall(r'"not_found", "([^"]+)"', code))
+    # «Ungültig: …» übersetzt i18n.js als Muster.
+    assert not sorted(u for u in used - known if not u.startswith("Ungültig"))
+
+
+@pytest.mark.parametrize("language, message", [("en", "Due: 2030-05-01"), ("gsw", "Fällig: 01.05.2030")])
+async def test_server_texts_follow_system_language(hass, board, users, tasks, language, message):
+    """Nicht deutsch eingestellt: Push-Meldungen auf Englisch, Schweizerdeutsch zählt zu Deutsch."""
+    hass.config.language = language
+    calls = async_mock_service(hass, "notify", "mobile_app_phone")
+    MockConfigEntry(domain="mobile_app", data={"device_name": "phone", "user_id": users["kind"].id}).add_to_hass(hass)
+    await board.update(users["merlin"], tasks["familie"], {"assignees": [users["kind"].id], "due_date": "2030-05-01", "remind": 0})
+    await async_send_reminders(hass, board, dt_util.parse_datetime("2030-05-01T09:00:00").replace(tzinfo=dt_util.get_default_time_zone()))
+    assert calls[-1].data["message"] == message
+
+
+async def test_snapshot_names_the_reachable_address(hass, entry, users, tasks, hass_ws_client, monkeypatch):
+    client = await _ws(hass, hass_ws_client, users["kind"])
+
+    async def url():
+        await _send(client, "subscribe")
+        return (await client.receive_json())["event"]["url"]
+
+    hass.config.external_url = None
+    hass.config.internal_url = "http://192.168.0.2:8123"
+    assert await url() is None  # die interne Adresse gilt nicht
+    # Jede Installation bekommt ihre eigene Nabu-Casa-Adresse, ohne Eintrag.
+    hass.config.components.add("cloud")
+    monkeypatch.setattr(
+        "homeassistant.helpers.network._get_cloud_urls", lambda _: ["https://erfunden.ui.nabu.casa"]
+    )
+    assert await url() == "https://erfunden.ui.nabu.casa"
+    # Eine selbst eingetragene externe Adresse geht vor.
+    hass.config.external_url = "https://haus.example"
+    assert await url() == "https://haus.example"

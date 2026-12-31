@@ -1,0 +1,31 @@
+{
+  "title": "Familienaufgaben",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Familienaufgaben",
+        "description": "Welche Konten gehören zur Familie, welche davon sind die Eltern?",
+        "data": {
+          "members": "Familie",
+          "parents": "Eltern"
+        }
+      },
+      "reconfigure": {
+        "title": "Familienaufgaben",
+        "description": "Welche Konten gehören zur Familie, welche davon sind die Eltern?",
+        "data": {
+          "members": "Familie",
+          "parents": "Eltern"
+        }
+      }
+    },
+    "error": {
+      "members": "Mindestens ein Konto wählen",
+      "parents": "Eltern müssen auch bei Familie gewählt sein"
+    },
+    "abort": {
+      "reconfigure_successful": "Konten gespeichert",
+      "single_instance_allowed": "Familienaufgaben"
+    }
+  }
+}
