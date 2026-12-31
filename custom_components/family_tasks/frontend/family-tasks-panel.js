@@ -336,10 +336,10 @@ class FamilyTasksPanel extends HTMLElement {
       assignees: who.length === 1 && who[0] !== "none" ? [...who] : [], due_date: "", due_time: "", follow_up: "",
       repeat: "", remind: "", tags: f.tags.length === 1 ? f.tags[0] : "", more: false,
     };
-    // Wer vorausgewählt ist, muss das Issue auch sehen; sonst fiele die Zuweisung still weg.
+    // Vorausgewählt wird nur, wer das Issue mit dieser Sichtbarkeit sieht; die Sichtbarkeit bleibt.
     const c = this.create;
-    c.assignees = c.assignees.filter((id) => this.people.some((p) => p.id === id));
-    if (!c.assignees.every((id) => this.maySee({ created_by: this.me.id, visibility: c.visibility }, this.people.find((p) => p.id === id)))) c.visibility = "familie";
+    const draft = { created_by: this.me.id, visibility: c.visibility };
+    c.assignees = c.assignees.filter((id) => this.people.some((p) => p.id === id && this.maySee(draft, p)));
     this.pop = this.naming = null;
     this.render();
     this.shadowRoot.querySelector('[data-new="title"]')?.focus();
@@ -437,7 +437,7 @@ class FamilyTasksPanel extends HTMLElement {
     (hit || (titled.length === 1 ? titled[0] : rows.length === 1 ? rows[0] : null))?.click();
   }
   _filterRows(q) {
-    this.shadowRoot.querySelectorAll(".pop [data-search]").forEach((r) => { r.hidden = !r.dataset.search.includes(q.toLowerCase()); });
+    this.shadowRoot.querySelectorAll(".pop [data-search]").forEach((r) => { r.hidden = !r.dataset.search.includes(q.toLowerCase().replace(/^auf-/, "i-")); });
   }
   // Formatierung als Markdown in die Beschreibung einsetzen.
   format(kind) {
@@ -628,6 +628,7 @@ class FamilyTasksPanel extends HTMLElement {
       case "follow": return this.update({ follow_up: val === "none" ? null : addDays(Number(val)) });
       case "subtoggle": {
         const s = t.subtasks.find((x) => x.id === id);
+        if (!s) return this.render(); // inzwischen gelöscht
         return this.send("subtask/update", { task_id: this.open, subtask_id: id, completed: !s.completed });
       }
       case "subdel": return this.send("subtask/delete", { task_id: this.open, subtask_id: id });

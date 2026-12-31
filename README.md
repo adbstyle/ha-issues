@@ -84,3 +84,7 @@ Colors, sizes and components are in `design-system/`. After changing `design-sys
 run `python3 tools/build_tokens.py`. `frontend/tokens.css` is generated, `components.css` holds the
 components, `panel.css` the layout. With a new version, raise `VERSION` in `const.py` and
 `manifest.json`, `ASSETS` and every `?v=` import in `frontend/`; `node --test` checks that they match.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party parts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
