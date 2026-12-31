@@ -3,16 +3,16 @@
  * Zeigt nur, was der Server für das angemeldete Konto liefert; Rechte prüft
  * ausschliesslich der Server.
  */
-import { tr, setLanguage } from "./i18n.js?v=0.9.0";
-import { PATH, addDays, key, dropChanges, toggled } from "./model.js?v=0.9.0";
-import { esc, icon, button } from "./util.js?v=0.9.0";
-import { DetailMixin, aliases } from "./detail.js?v=0.9.0";
-import { DragMixin } from "./drag.js?v=0.9.0";
-import { LayoutMixin } from "./layouts.js?v=0.9.0";
-import { ViewMixin } from "./viewbar.js?v=0.9.0";
+import { tr, setLanguage } from "./i18n.js?v=0.9.2";
+import { PATH, addDays, key, dropChanges, toggled } from "./model.js?v=0.9.2";
+import { esc, icon, button } from "./util.js?v=0.9.2";
+import { DetailMixin, aliases } from "./detail.js?v=0.9.2";
+import { DragMixin } from "./drag.js?v=0.9.2";
+import { LayoutMixin } from "./layouts.js?v=0.9.2";
+import { ViewMixin } from "./viewbar.js?v=0.9.2";
 
 const STATIC = "/family_tasks_static";
-const ASSETS = "0.9.0";
+const ASSETS = "0.9.2";
 // Jede Aufgabe hat eine eigene Adresse: /family-tasks/I-12.
 const BASE = "/family-tasks";
 const taskPath = (t) => `${BASE}/${key(t)}`;
@@ -583,7 +583,7 @@ class FamilyTasksPanel extends HTMLElement {
       case "opt": return this.toggleFilter(this.pop.cat || "type", val);
       case "who": return this.toggleFilter("who", val);
       case "group": this.pop = null; return this.setFilter({ group: val });
-      case "clearpicks": return this.setFilter({ type: [], status: [], tags: [], vis: [], due: [] });
+      case "clearpicks": return this.setFilter({ type: [], status: [], tags: [], vis: [], due: [], done: [] });
       case "saveview": return this.saveView();
       case "resetview": this.changedFilter = null; return this.render();
       case "fold": this.folded.has(val) ? this.folded.delete(val) : this.folded.add(val); return this.render();
@@ -778,4 +778,13 @@ class FamilyTasksPanel extends HTMLElement {
 }
 
 Object.assign(FamilyTasksPanel.prototype, DetailMixin, DragMixin, LayoutMixin, ViewMixin);
-customElements.define("family-tasks-panel", FamilyTasksPanel);
+// Nach einem Update lädt Home Assistant die neue Datei in den schon offenen Tab. Dort ist die alte
+// Oberfläche angemeldet und lässt sich nicht ersetzen: Darum lädt die Seite einmal neu.
+FamilyTasksPanel.version = ASSETS;
+const running = customElements.get("family-tasks-panel");
+if (!running) {
+  customElements.define("family-tasks-panel", FamilyTasksPanel);
+} else if (running.version !== ASSETS && sessionStorage.getItem("family-tasks-reloaded") !== ASSETS) {
+  sessionStorage.setItem("family-tasks-reloaded", ASSETS);
+  location.reload();
+}

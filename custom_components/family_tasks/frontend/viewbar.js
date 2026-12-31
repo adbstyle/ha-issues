@@ -1,11 +1,12 @@
 // Reiter (gespeicherte Ansichten), Filterzeile wie in Jira und die Menüs dazu.
-import { tr, words } from "./i18n.js?v=0.9.0";
-import { toggled, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.9.0";
-import { TYPE_NAMES, VIS, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.9.0";
-import { DUE_NAMES } from "./layouts.js?v=0.9.0";
+import { tr, words } from "./i18n.js?v=0.9.2";
+import { toggled, DONE_KEYS, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.9.2";
+import { TYPE_NAMES, VIS, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.9.2";
+import { DUE_NAMES } from "./layouts.js?v=0.9.2";
 
 const BUILTIN_NAMES = words({ Board: "Board", "Für dich": "Für dich", Zeitplan: "Zeitplan", Liste: "Liste", Archiv: "Archiv" });
-const CATS = words({ type: "Typ", status: "Status", tags: "Label", vis: "Sichtbarkeit", due: "Termin" });
+const CATS = words({ type: "Typ", status: "Status", tags: "Label", vis: "Sichtbarkeit", due: "Termin", done: "Erledigt am" });
+const DONE_NAMES = words({ recent: "Letzte 14 Tage", old: "Vor mehr als 14 Tagen" });
 const GROUP_NAMES = words({ none: "Keine", assignee: "Zuständig", type: "Typ", status: "Status", due: "Termin" });
 const FACES = 6;
 
@@ -17,7 +18,7 @@ export const ViewMixin = {
     return views.find((v) => v.id === this.view) || views[0];
   },
   saved() {
-    const filter = savedFilter(this.viewState, this.currentView());
+    const filter = savedFilter(this.viewState, this.currentView(), this.me?.id);
     // Wer nicht mehr zur Familie gehört, liesse sich sonst nicht abwählen.
     filter.who = filter.who.filter((id) => id === "none" || this.people.some((p) => p.id === id));
     return filter;
@@ -119,6 +120,7 @@ export const ViewMixin = {
     if (cat === "type") return TYPES.map((k) => [k, `${typeIcon(k)} ${TYPE_NAMES[k]}`]);
     if (cat === "status") return COL_KEYS.map((k) => [k, lozenge(k)]);
     if (cat === "vis") return Object.keys(VIS).map((k) => [k, VIS[k]]);
+    if (cat === "done") return DONE_KEYS.map((k) => [k, DONE_NAMES[k]]);
     if (cat === "due") return DUE_KEYS.map((k) => [k, DUE_NAMES[k]]);
     const tags = [...new Set([...this.tasks.flatMap((x) => x.tags), ...this.filter().tags.filter(Boolean)])].sort((a, b) => a.localeCompare(b, "de"));
     return [["", tr("Ohne Label")], ...tags.map((x) => [x, tag(x)])];

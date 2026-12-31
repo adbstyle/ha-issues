@@ -1,8 +1,8 @@
 // Die Darstellungen einer Ansicht: Board mit Swimlanes und Tabelle, beide gruppierbar.
-import { tr, words } from "./i18n.js?v=0.9.0";
-import { COL_KEYS, key, colOf, scope, matches, groupItems, byUrgency, byDone, byNumber } from "./model.js?v=0.9.0";
-import { COLS, TYPE_NAMES, VIS, VIS_ICON, esc, icon, typeIcon, prioIcon, lozenge, tag, button, dateChip, nextChip } from "./util.js?v=0.9.0";
-import { repeatText, remindText } from "./detail.js?v=0.9.0";
+import { tr, words } from "./i18n.js?v=0.9.2";
+import { COL_KEYS, key, colOf, scope, matches, groupItems, byUrgency, byDone, byNumber } from "./model.js?v=0.9.2";
+import { COLS, TYPE_NAMES, VIS, VIS_ICON, esc, icon, typeIcon, prioIcon, lozenge, tag, button, dateChip, nextChip } from "./util.js?v=0.9.2";
+import { repeatText, remindText } from "./detail.js?v=0.9.2";
 
 export const DUE_NAMES = words({ late: "Überfällig", week: "Nächste 7 Tage", month: "Nächste 30 Tage", later: "Später", none: "Ohne Termin", done: "Erledigt" });
 
@@ -10,7 +10,7 @@ export const LayoutMixin = {
   listHtml() {
     const view = this.currentView();
     const f = this.filter();
-    const items = scope(this.tasks, view.layout, this.me.id).filter((t) => matches(t, f, this.query));
+    const items = scope(this.tasks, view.layout, f).filter((t) => matches(t, f, this.query));
     if (view.layout === "board") return this.boardHtml(items, this.groupBy());
     const order = view.layout === "archive" ? byDone : view.layout === "list" ? byNumber : byUrgency;
     return this.tableHtml([...items].sort(order), f.group);

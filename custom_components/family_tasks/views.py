@@ -29,6 +29,7 @@ FILTER = vol.Schema(
         vol.Optional("tags"): _values(vol.All(str, vol.Length(max=50))),
         vol.Optional("vis"): _values(vol.In(VISIBILITIES)),
         vol.Optional("due"): _values(vol.In(DUE)),
+        vol.Optional("done"): _values(vol.In(("recent", "old"))),
         vol.Optional("group"): vol.In(GROUPS),
     }
 )
