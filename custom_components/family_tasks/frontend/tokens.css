@@ -16,6 +16,8 @@
   --link:#1868DB;
   --icon-subtle:#505258;
   --icon-selected:#1868DB;
+  --icon-accent-blue:#357DE8;
+  --icon-accent-yellow:#B38600;
   --icon-information:#357DE8;
   --icon-success:#6A9A23;
   --icon-danger:#C9372C;
@@ -117,6 +119,8 @@
   --link:#669DF1;
   --icon-subtle:#A9ABAF;
   --icon-selected:#669DF1;
+  --icon-accent-blue:#4688EC;
+  --icon-accent-yellow:#CF9F02;
   --icon-information:#4688EC;
   --icon-success:#82B536;
   --icon-danger:#F15B50;

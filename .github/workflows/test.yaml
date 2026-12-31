@@ -17,4 +17,5 @@ jobs:
           python-version: "3.14"
       - run: pip install -r requirements_test.txt
       - run: for f in custom_components/family_tasks/frontend/*.js; do node --check --input-type=module < "$f"; done
+      - run: node --test tests/js/*.test.js
       - run: pytest -v

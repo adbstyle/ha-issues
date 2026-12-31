@@ -42,7 +42,7 @@ async def _async_push(
     hass: HomeAssistant, number: int, title: str, message: str, users: list[str], what: str
 ) -> None:
     """Meldung an alle Geräte dieser Konten; ein Tippen öffnet die Aufgabe."""
-    url = f"/{PANEL_PATH}/AUF-{number}"
+    url = f"/{PANEL_PATH}/I-{number}"
     for user_id in users:
         user = await hass.auth.async_get_user(user_id)
         if user is None or not user.is_active:
