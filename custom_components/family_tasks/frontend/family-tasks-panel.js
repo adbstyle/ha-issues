@@ -583,7 +583,7 @@ class FamilyTasksPanel extends HTMLElement {
       case "opt": return this.toggleFilter(this.pop.cat || "type", val);
       case "who": return this.toggleFilter("who", val);
       case "group": this.pop = null; return this.setFilter({ group: val });
-      case "clearpicks": return this.setFilter({ type: [], status: [], tags: [], vis: [], due: [] });
+      case "clearpicks": return this.setFilter({ type: [], status: [], tags: [], vis: [], due: [], done: [] });
       case "saveview": return this.saveView();
       case "resetview": this.changedFilter = null; return this.render();
       case "fold": this.folded.has(val) ? this.folded.delete(val) : this.folded.add(val); return this.render();

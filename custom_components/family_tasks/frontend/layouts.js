@@ -10,7 +10,7 @@ export const LayoutMixin = {
   listHtml() {
     const view = this.currentView();
     const f = this.filter();
-    const items = scope(this.tasks, view.layout).filter((t) => matches(t, f, this.query));
+    const items = scope(this.tasks, view.layout, f).filter((t) => matches(t, f, this.query));
     if (view.layout === "board") return this.boardHtml(items, this.groupBy());
     const order = view.layout === "archive" ? byDone : view.layout === "list" ? byNumber : byUrgency;
     return this.tableHtml([...items].sort(order), f.group);

@@ -10,7 +10,7 @@ language. Some error messages returned to AI tools are German.
 ## Features
 
 - Two issue types: task and idea
-- Built-in views: board (to do, in progress, waiting, done; drag with mouse or finger), «for you» (preset to your own issues, grouped by due date), schedule, list, archive
+- Built-in views: board (to do, in progress, waiting, done; drag with mouse or finger), «for you» (preset to your own issues, grouped by due date), schedule, list, archive (preset filter: completed more than 14 days ago)
 - Your own views (board or list), each with its saved default filter and grouping. Views and filters are per person
 - Filter by assignee, type, status, label, visibility and date; group by assignee, type, status or date
 - Every issue has a fixed number (`I-12`) and its own address (`/family-tasks/I-12`); old `AUF-12` links still work

@@ -5,7 +5,9 @@ export const TYPES = ["task", "idea"];
 export const toggled = (list, value) => (list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
 export const DUE_KEYS = ["late", "week", "month", "later", "none"];
 export const COL_KEYS = ["offen", "laufend", "wartet", "fertig"];
-export const PICKS = ["type", "status", "tags", "vis", "due"];
+export const PICKS = ["type", "status", "tags", "vis", "due", "done"];
+// Vor wie langer Zeit erledigt: «old» ist, was als archiviert gilt.
+export const DONE_KEYS = ["recent", "old"];
 export const LISTS = ["who", ...PICKS];
 const ARCHIVE_DAYS = 14;
 export const MAX_TABS = 6;
@@ -58,6 +60,8 @@ export function savedFilter(state, view, me) {
   if (stored.group) out.group = stored.group;
   // «Für dich» ist ohne eigenen Standard auf die angemeldete Person gefiltert; abwählbar wie jeder Filter.
   if (view.builtin && view.id === "mine" && !state?.defaults?.mine && me) out.who = [me];
+  // Auch das Archiv ist nur ein vorbelegter Reiter. Ein Standard von 0.9 kennt «done» noch nicht.
+  if (view.builtin && view.id === "archive" && !stored.done) Object.assign(out, { status: ["fertig"], done: ["old"] });
   return out;
 }
 
@@ -73,14 +77,19 @@ export function matches(t, f, query = "") {
     && (!f.tags.length || f.tags.some((x) => (x === "" ? !t.tags.length : t.tags.includes(x))))
     && (!f.vis.length || f.vis.includes(t.visibility))
     && (!f.due.length || f.due.includes(bucket))
+    && (!f.done.length || (t.completed && f.done.includes(isArchived(t) ? "old" : "recent")))
     && (!q || `${key(t)} auf-${t.number} ${t.title}`.toLowerCase().includes(q));
 }
 
-/** Was eine Darstellung überhaupt zeigt, noch ohne Filter. */
-export function scope(tasks, layout) {
-  if (layout === "archive") return tasks.filter(isArchived);
-  if (layout === "mine" || layout === "plan") return tasks.filter((t) => !t.completed);
-  return tasks.filter((t) => !isArchived(t));
+/**
+ * Was eine Ansicht zeigt, solange der Filter nicht ausdrücklich danach fragt: Für dich und Zeitplan
+ * lassen Erledigtes weg, Board und Liste das Archivierte. Das Archiv zeigt, was sein Filter sagt.
+ */
+export function scope(tasks, layout, filter) {
+  if (layout === "archive") return tasks;
+  const done = filter.done.length || filter.status.includes("fertig");
+  if ((layout === "mine" || layout === "plan") && !done) return tasks.filter((t) => !t.completed);
+  return filter.done.includes("old") ? tasks : tasks.filter((t) => !isArchived(t));
 }
 
 /** Gruppen mit Inhalt, «ohne» jeweils zuletzt. `people` sind die Konto-IDs in Anzeigereihenfolge. */

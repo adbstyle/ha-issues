@@ -46,11 +46,17 @@ test("Darstellungen zeigen, was sie sollen", () => {
   const done = task(2, { completed: true, completed_at: m.addDays(0) });
   const mine = task(3, { assignees: ["a"] });
   const list = [old, done, mine, task(4)];
-  assert.deepEqual(ids(m.scope(list, "board")), [2, 3, 4]);
-  assert.deepEqual(ids(m.scope(list, "list")), [2, 3, 4]);
-  assert.deepEqual(ids(m.scope(list, "mine")), [3, 4]);
-  assert.deepEqual(ids(m.scope(list, "plan")), [3, 4]);
-  assert.deepEqual(ids(m.scope(list, "archive")), [1]);
+  const show = (layout, f = {}) => ids(m.scope(list, layout, { ...none, ...f }).filter((t) => m.matches(t, { ...none, ...f })));
+  assert.deepEqual(show("board"), [2, 3, 4]);
+  assert.deepEqual(show("list"), [2, 3, 4]);
+  assert.deepEqual(show("plan"), [3, 4]);
+  assert.deepEqual(show("plan", { status: ["fertig"] }), [2]);
+  assert.deepEqual(show("board", { done: ["old"] }), [1]);
+  // Das Archiv ist ein vorbelegter Filter; ohne ihn zeigt der Reiter alles.
+  const archive = m.savedFilter({ defaults: { archive: { who: [] } } }, { id: "archive", layout: "archive", builtin: true });
+  assert.deepEqual([archive.status, archive.done], [["fertig"], ["old"]]);
+  assert.deepEqual(ids(m.scope(list, "archive", archive).filter((t) => m.matches(t, archive))), [1]);
+  assert.deepEqual(show("archive"), [1, 2, 3, 4]);
 });
 
 test("Gruppen: leere fehlen, Nicht zugewiesen zuletzt, mehrere Zuständige in jeder Bahn", () => {
