@@ -1,6 +1,6 @@
 // Kleine Helfer und die Texttabellen, die mehrere Teile der Oberfläche brauchen.
-import { tr, words, locale } from "./i18n.js?v=0.9.0";
-import { addDays } from "./model.js?v=0.9.0";
+import { tr, words, locale } from "./i18n.js?v=0.9.1";
+import { addDays } from "./model.js?v=0.9.1";
 
 export const COLS = words({ offen: "Zu erledigen", laufend: "In Arbeit", wartet: "Wartet", fertig: "Erledigt" });
 export const TYPE_NAMES = words({ task: "Task", idea: "Idea" });
