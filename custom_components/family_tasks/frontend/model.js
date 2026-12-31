@@ -59,8 +59,10 @@ export function savedFilter(state, view, me) {
   for (const k of LISTS) out[k] = [...(stored[k] || [])];
   if (stored.group) out.group = stored.group;
   // «Für dich» ist ohne eigenen Standard auf die angemeldete Person gefiltert; abwählbar wie jeder Filter.
-  if (view.builtin && view.id === "mine" && !state?.defaults?.mine && me) out.who = [me];
-  // Auch das Archiv ist nur ein vorbelegter Reiter. Ein Standard von 0.9 kennt «done» noch nicht.
+  // Ein Standard von 0.9.0/0.9.1 kennt «done» noch nicht. Ein leeres «who» war dort keine Wahl,
+  // weil «Für dich» von selbst nur die eigenen zeigte.
+  if (view.builtin && view.id === "mine" && me && !stored.done && !out.who.length) out.who = [me];
+  // Auch das Archiv ist nur ein vorbelegter Reiter.
   if (view.builtin && view.id === "archive" && !stored.done) Object.assign(out, { status: ["fertig"], done: ["old"] });
   return out;
 }

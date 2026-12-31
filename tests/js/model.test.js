@@ -25,7 +25,9 @@ test("Standardfilter: Für dich und Zeitplan gruppieren nach Termin", () => {
 test("«Für dich» filtert sichtbar auf die angemeldete Person, bis man selbst einen Standard speichert", () => {
   const view = { id: "mine", layout: "mine", builtin: true };
   assert.deepEqual(m.savedFilter(null, view, "a").who, ["a"]);
-  assert.deepEqual(m.savedFilter({ defaults: { mine: { who: [], group: "none" } } }, view, "a").who, []);
+  assert.deepEqual(m.savedFilter({ defaults: { mine: { who: [], group: "none" } } }, view, "a").who, ["a"]);
+  assert.deepEqual(m.savedFilter({ defaults: { mine: { who: [], done: [] } } }, view, "a").who, []);
+  assert.deepEqual(m.savedFilter({ defaults: { mine: { who: ["b"] } } }, view, "a").who, ["b"]);
   assert.deepEqual(m.savedFilter(null, { id: "board", layout: "board", builtin: true }, "a").who, []);
 });
 
