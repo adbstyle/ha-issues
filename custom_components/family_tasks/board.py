@@ -755,13 +755,22 @@ class Board:
 
     async def rename_view(self, user: User | None, view_id: str, name: str) -> None:
         def change(state: dict[str, Any]) -> None:
-            self._own_view(state, view_id)["name"] = views.NAME(name)
+            if not views.rename(state, view_id, name):
+                raise NotFound("Ansicht nicht gefunden")
 
         await self._async_views(user, change)
 
     async def delete_view(self, user: User | None, view_id: str) -> None:
         def change(state: dict[str, Any]) -> None:
-            state["own"].remove(self._own_view(state, view_id))
+            if not views.delete(state, view_id):
+                raise NotFound("Ansicht nicht gefunden")
+
+        await self._async_views(user, change)
+
+    async def restore_view(self, user: User | None, view_id: str) -> None:
+        def change(state: dict[str, Any]) -> None:
+            if not views.restore(state, view_id):
+                raise NotFound("Ansicht nicht gefunden")
 
         await self._async_views(user, change)
 

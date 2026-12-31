@@ -853,6 +853,28 @@ async def test_views_belong_to_one_account(hass, entry, board, users, hass_ws_cl
     assert [v["name"] for v in entry.runtime_data.views(merlin)["own"]] == ["Beete"]
 
 
+async def test_preset_views(hass, entry, board, users):
+    merlin, kind = users["merlin"], users["kind"]
+    await board.save_view(merlin, "archive", {"status": ["fertig"]})
+    await board.rename_view(merlin, "board", " Haushalt ")
+    await board.rename_view(merlin, "mine", "Meins")
+    for view_id in ("mine", "plan", "archive"):
+        await board.delete_view(merlin, view_id)
+    state = board.views(merlin)
+    assert state["hidden"] == ["mine", "plan", "archive"] and state["names"] == {"board": "Haushalt"}
+    assert not state["defaults"] and "hidden" not in board.views(kind)
+    for change in (board.delete_view(merlin, "board"), board.delete_view(merlin, "list"),
+                   board.delete_view(merlin, "plan"), board.rename_view(merlin, "plan", "x")):
+        with pytest.raises(NotFound):
+            await change
+    await board.restore_view(merlin, "plan")
+    assert board.views(merlin)["hidden"] == ["mine", "archive"]
+    with pytest.raises(NotFound):
+        await board.restore_view(merlin, "plan")
+    await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.runtime_data.views(merlin)["hidden"] == ["mine", "archive"]
+
+
 @pytest.mark.parametrize("name, layout, filters", [
     ("", "list", {}), ("x" * 51, "list", {}), ("x", "grid", {}), ("x", "list", {"group": "tags"}),
     ("x", "list", {"type": ["bug"]}), ("x", "list", {"unbekannt": []}),

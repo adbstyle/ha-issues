@@ -1,8 +1,8 @@
 // Die Darstellungen einer Ansicht: Board mit Swimlanes und Tabelle, beide gruppierbar.
-import { tr, words } from "./i18n.js?v=0.9.2";
-import { COL_KEYS, key, colOf, scope, matches, groupItems, byUrgency, byDone, byNumber } from "./model.js?v=0.9.2";
-import { COLS, TYPE_NAMES, VIS, VIS_ICON, esc, icon, typeIcon, prioIcon, lozenge, tag, button, dateChip, nextChip } from "./util.js?v=0.9.2";
-import { repeatText, remindText } from "./detail.js?v=0.9.2";
+import { tr, words } from "./i18n.js?v=0.9.3";
+import { COL_KEYS, key, colOf, scope, matches, groupItems, byUrgency, byDone, byNumber } from "./model.js?v=0.9.3";
+import { COLS, TYPE_NAMES, VIS, VIS_ICON, esc, icon, typeIcon, prioIcon, lozenge, tag, button, dateChip, nextChip } from "./util.js?v=0.9.3";
+import { repeatText, remindText } from "./detail.js?v=0.9.3";
 
 export const DUE_NAMES = words({ late: "Überfällig", week: "Nächste 7 Tage", month: "Nächste 30 Tage", later: "Später", none: "Ohne Termin", done: "Erledigt" });
 

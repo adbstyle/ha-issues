@@ -12,6 +12,8 @@ export const LISTS = ["who", ...PICKS];
 const ARCHIVE_DAYS = 14;
 export const MAX_TABS = 6;
 // [Kennung, Name, Darstellung]
+// Diese beiden bleiben immer; alle anderen Reiter lassen sich löschen.
+export const FIXED = ["board", "list"];
 export const BUILTINS = [["board", "Board", "board"], ["mine", "Für dich", "mine"], ["plan", "Zeitplan", "plan"], ["list", "Liste", "list"], ["archive", "Archiv", "archive"]];
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -39,9 +41,11 @@ export function dueBucket(t) {
   return next <= addDays(7) ? "week" : next <= addDays(30) ? "month" : "later";
 }
 
-/** Eingebaute und eigene Ansichten in der Reihenfolge der Reiter. */
+/** Vorgegebene und eigene Ansichten in der Reihenfolge der Reiter, ohne die gelöschten. */
 export function allViews(state, label) {
-  return [...BUILTINS.map(([id, name, layout]) => ({ id, name: label(name), layout, builtin: true })), ...(state?.own || [])];
+  const builtins = BUILTINS.filter(([id]) => !state?.hidden?.includes(id))
+    .map(([id, name, layout]) => ({ id, name: state?.names?.[id] || label(name), layout, builtin: true }));
+  return [...builtins, ...(state?.own || [])];
 }
 
 /** Höchstens sechs Reiter; die offene Ansicht steht immer darunter. */
