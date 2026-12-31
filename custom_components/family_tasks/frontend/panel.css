@@ -28,6 +28,7 @@ small{font-size:12px;line-height:16px;color:var(--text-subtle)}
 #tabs{flex:none;padding:8px 24px 0}
 #tabs .ds-tabs{align-items:center;overflow-x:auto;scrollbar-width:none}
 #tabs .ds-btn{flex:none}
+.tablist{display:flex;gap:4px}
 .ds-tab{display:inline-flex;align-items:center;gap:6px;flex:none;white-space:nowrap;min-height:32px}
 /* Filterzeile */
 .toolbar{flex:none;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 24px}
@@ -44,8 +45,8 @@ small{font-size:12px;line-height:16px;color:var(--text-subtle)}
 .ds-avatar-none{background:var(--background-accent-gray-subtler);color:var(--text)}
 .ds-btn-link{color:var(--link)}
 .type{display:inline-flex;flex:none}
-.type-task{color:var(--border-accent-blue)}
-.type-idea{color:var(--border-accent-yellow)}
+.type-task{color:var(--icon-accent-blue)}
+.type-idea{color:var(--icon-accent-yellow)}
 /* Gruppen: Zeile zum Auf- und Zuklappen */
 .group{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:6px 8px;border:0;border-bottom:1px solid var(--border);background:none;text-align:left;font-size:14px;font-weight:653}
 .group:hover{background:var(--background-neutral)}
@@ -191,7 +192,7 @@ textarea.ds-field[data-in=comment]{min-height:56px;resize:vertical}
 .two label{min-width:0}
 .choices{display:flex;flex-wrap:wrap;gap:8px}
 .choice{flex:1 1 140px;display:flex;align-items:center;gap:8px;min-height:56px;padding:8px 12px;border:1px solid var(--border);border-radius:var(--radius-large);background:none;text-align:left}
-.choice[aria-pressed=true]{border-color:var(--border-selected);box-shadow:inset 0 0 0 1px var(--border-selected);background:var(--background-selected)}
+.choice[aria-pressed=true],.choice[aria-checked=true]{border-color:var(--border-selected);box-shadow:inset 0 0 0 1px var(--border-selected);background:var(--background-selected)}
 .choice span{display:flex;flex-direction:column;font-size:14px}
 .modal footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:16px 24px 24px}
 .more{display:flex;align-items:center;gap:8px}
@@ -214,6 +215,7 @@ textarea.ds-field[data-in=comment]{min-height:56px;resize:vertical}
 
 @media (pointer:coarse){
   .ds-field,.searchbox,.group,.ds-tab,.value,.ds-menuitem,.pop .ds-menuitem,.target{min-height:44px}
+  .face{min-width:44px;min-height:44px;margin-right:0}
   .done-toggle{width:44px;height:44px;margin:-10px}
   .check{width:44px;height:44px}
   .searchbox input,.ds-field{font-size:16px}

@@ -1,6 +1,6 @@
 // Reiter (gespeicherte Ansichten), Filterzeile wie in Jira und die Menüs dazu.
 import { tr, words } from "./i18n.js?v=0.9.0";
-import { LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.9.0";
+import { toggled, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.9.0";
 import { TYPE_NAMES, VIS, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.9.0";
 import { DUE_NAMES } from "./layouts.js?v=0.9.0";
 
@@ -16,7 +16,17 @@ export const ViewMixin = {
     const views = this.views();
     return views.find((v) => v.id === this.view) || views[0];
   },
-  saved() { return savedFilter(this.viewState, this.currentView()); },
+  saved() {
+    const filter = savedFilter(this.viewState, this.currentView());
+    // Wer nicht mehr zur Familie gehört, liesse sich sonst nicht abwählen.
+    filter.who = filter.who.filter((id) => id === "none" || this.people.some((p) => p.id === id));
+    return filter;
+  },
+  // Auf dem Board sind die Spalten schon der Status.
+  groupBy() {
+    const { group } = this.filter();
+    return this.currentView().layout === "board" && group === "status" ? "none" : group;
+  },
   // Der angezeigte Filter: die noch nicht gespeicherte Änderung, sonst der Standard.
   filter() { return this.changedFilter || this.saved(); },
   setFilter(change) {
@@ -25,8 +35,7 @@ export const ViewMixin = {
     this.render();
   },
   toggleFilter(name, value) {
-    const list = this.filter()[name];
-    this.setFilter({ [name]: list.includes(value) ? list.filter((x) => x !== value) : [...list, value] });
+    this.setFilter({ [name]: toggled(this.filter()[name], value) });
   },
 
   showView(id) {
@@ -48,7 +57,7 @@ export const ViewMixin = {
     const { shown, more } = splitTabs(this.views(), current.id, MAX_TABS);
     const tabs = shown.map((v) => `<button type="button" class="ds-tab" role="tab" aria-selected="${current.id === v.id}" data-act="view" data-val="${esc(v.id)}" data-key="tab-${esc(v.id)}">${this.viewIcon(v)}${esc(v.name)}</button>`).join("");
     const icons = (label) => `aria-label="${label}" title="${label}" data-key="${label}"`;
-    return `<nav class="ds-tabs" role="tablist" aria-label="${tr("Ansicht")}">${tabs}
+    return `<nav class="ds-tabs" aria-label="${tr("Ansicht")}"><div class="tablist" role="tablist">${tabs}</div>
       ${more.length ? button("pop", "views", `${tr("Mehr")} <span class="ds-badge">${more.length}</span> ${icon("chev")}`, "ds-btn-subtle") : ""}
       ${current.builtin ? "" : button("pop", "viewmenu", icon("more"), "ds-btn-subtle ds-btn-icon", icons(tr("Ansicht bearbeiten")))}
       ${button("addview", "", icon("plus"), "ds-btn-subtle ds-btn-icon", icons(tr("Ansicht hinzufügen")))}</nav>`;
@@ -69,7 +78,7 @@ export const ViewMixin = {
     const ids = this.faceIds();
     const rest = ids.slice(FACES);
     const picks = PICKS.reduce((n, k) => n + f[k].length, 0);
-    const group = this.currentView().layout === "board" && f.group === "status" ? "none" : f.group;
+    const group = this.groupBy();
     const changed = !sameFilter(f, this.saved());
     return `<div class="faces" role="group" aria-label="${tr("Nach Zuständigen filtern")}">${ids.slice(0, FACES).map((id) => this.face(id)).join("")}
       ${rest.length ? `<button type="button" class="face rest ${rest.some((id) => f.who.includes(id)) ? "on" : ""}" data-act="pop" data-val="people" data-key="people" aria-label="${tr("Weitere Personen")}"><span class="ds-avatar ds-avatar-lg ds-avatar-none">+${rest.length}</span></button>` : ""}</div>
@@ -97,10 +106,10 @@ export const ViewMixin = {
     }
     if (name === "group") {
       const board = this.currentView().layout === "board";
-      const current = board && f.group === "status" ? "none" : f.group;
+      const current = this.groupBy();
       return {
         title: tr("Gruppieren"),
-        body: ["none", "assignee", "type", "status", "due"].filter((g) => !(board && g === "status")).map((g) => menuRow("group", g, current === g, GROUP_NAMES[g])).join(""),
+        body: ["none", "assignee", "type", "status", "due"].filter((g) => !(board && g === "status")).map((g) => menuRow("group", g, current === g, GROUP_NAMES[g], `role="menuitemradio" aria-checked="${current === g}"`)).join(""),
       };
     }
     return { title: tr("Filter"), body: this.filterPanes(f) };
@@ -110,7 +119,7 @@ export const ViewMixin = {
     if (cat === "type") return TYPES.map((k) => [k, `${typeIcon(k)} ${TYPE_NAMES[k]}`]);
     if (cat === "status") return COL_KEYS.map((k) => [k, lozenge(k)]);
     if (cat === "vis") return Object.keys(VIS).map((k) => [k, VIS[k]]);
-    if (cat === "due") return ["late", "week", "month", "later", "none"].map((k) => [k, DUE_NAMES[k]]);
+    if (cat === "due") return DUE_KEYS.map((k) => [k, DUE_NAMES[k]]);
     const tags = [...new Set([...this.tasks.flatMap((x) => x.tags), ...this.filter().tags.filter(Boolean)])].sort((a, b) => a.localeCompare(b, "de"));
     return [["", tr("Ohne Label")], ...tags.map((x) => [x, tag(x)])];
   },
@@ -162,7 +171,13 @@ export const ViewMixin = {
     const filter = this.filter();
     const clean = Object.fromEntries([...LISTS, "group"].map((k) => [k, filter[k]]));
     this.changedFilter = clean;
-    await this.send("view/save", { view_id: this.currentView().id, filter: clean });
+    const view = this.currentView();
+    if (!(await this.send("view/save", { view_id: view.id, filter: clean }))) return;
+    // Gespeichert gilt wieder der Standard, auch wenn er später anderswo geändert wird.
+    if (view.builtin) this.viewState.defaults = { ...this.viewState.defaults, [view.id]: clean };
+    else view.filter = clean;
+    if (this.changedFilter === clean) this.changedFilter = null;
+    this.render();
   },
 
   async deleteView() {
@@ -181,7 +196,7 @@ export const ViewMixin = {
     return `<div class="blanket form"><div class="modal narrow small" role="dialog" aria-label="${title}">
       <header class="modalbar"><h1>${title}</h1><span class="grow"></span>${button("closenaming", "", icon("close"), "ds-btn-subtle ds-btn-icon", `aria-label="${tr("Schliessen")}"`)}</header>
       <div class="form-body">
-        ${rename ? "" : `<div class="choices" role="radiogroup" aria-label="${tr("Darstellung")}">${layouts.map(([id, name, text]) => `<button type="button" class="choice" role="radio" aria-checked="${n.layout === id}" aria-pressed="${n.layout === id}" data-act="layout" data-val="${id}" data-key="layout-${id}">${icon(id)}<span><b>${BUILTIN_NAMES[name]}</b><small>${tr(text)}</small></span></button>`).join("")}</div>`}
+        ${rename ? "" : `<div class="choices" role="radiogroup" aria-label="${tr("Darstellung")}">${layouts.map(([id, name, text]) => `<button type="button" class="choice" role="radio" aria-checked="${n.layout === id}" data-act="layout" data-val="${id}" data-key="layout-${id}">${icon(id)}<span><b>${BUILTIN_NAMES[name]}</b><small>${tr(text)}</small></span></button>`).join("")}</div>`}
         <label><span class="ds-label">${tr("Name der Ansicht")}</span><input class="ds-field" data-in="viewname" data-key="viewname" maxlength="50" value="${esc(n.name)}" placeholder="${BUILTIN_NAMES[n.layout === "board" ? "Board" : "Liste"]}" enterkeyhint="done"></label>
         ${rename ? "" : `<small>${tr("Nur du siehst diese Ansicht. Mit «Speichern» legst du ihren Standardfilter fest.")}</small>`}
       </div>

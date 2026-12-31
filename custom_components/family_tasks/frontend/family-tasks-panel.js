@@ -4,7 +4,7 @@
  * ausschliesslich der Server.
  */
 import { tr, setLanguage } from "./i18n.js?v=0.9.0";
-import { PATH, addDays, key, dropChanges } from "./model.js?v=0.9.0";
+import { PATH, addDays, key, dropChanges, toggled } from "./model.js?v=0.9.0";
 import { esc, icon, button } from "./util.js?v=0.9.0";
 import { DetailMixin, aliases } from "./detail.js?v=0.9.0";
 import { DragMixin } from "./drag.js?v=0.9.0";
@@ -336,6 +336,10 @@ class FamilyTasksPanel extends HTMLElement {
       assignees: who.length === 1 && who[0] !== "none" ? [...who] : [], due_date: "", due_time: "", follow_up: "",
       repeat: "", remind: "", tags: f.tags.length === 1 ? f.tags[0] : "", more: false,
     };
+    // Wer vorausgewählt ist, muss das Issue auch sehen; sonst fiele die Zuweisung still weg.
+    const c = this.create;
+    c.assignees = c.assignees.filter((id) => this.people.some((p) => p.id === id));
+    if (!c.assignees.every((id) => this.maySee({ created_by: this.me.id, visibility: c.visibility }, this.people.find((p) => p.id === id)))) c.visibility = "familie";
     this.pop = this.naming = null;
     this.render();
     this.shadowRoot.querySelector('[data-new="title"]')?.focus();
@@ -505,8 +509,10 @@ class FamilyTasksPanel extends HTMLElement {
     const link = e.target.closest("a");
     if (link) {
       // Die Nummer im Kopf ist ein echter Link (neuer Tab, «Link kopieren»); ein Klick bleibt hier.
-      if (link.classList.contains("keylink") && !(e.metaKey || e.ctrlKey || e.shiftKey)) e.preventDefault();
-      return;
+      if (!link.classList.contains("keylink") || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      // In der Tabelle öffnet der Klick die Zeile.
+      if (!link.closest(".trow")) return;
     }
     if (!this.pop && e.target.classList.contains("sheet") && this._downOn === e.target) return this.close();
     // Klick neben ein offenes Menü schliesst nur das Menü.
@@ -537,9 +543,7 @@ class FamilyTasksPanel extends HTMLElement {
       case "type": this.pop = null; this.render(); return this.update({ type: val });
       case "popclose": this.pop = null; return this.render();
       case "label": {
-        const set = new Set(t.tags);
-        set.has(val) ? set.delete(val) : set.add(val);
-        return this.update({ tags: [...set] });
+        return this.update({ tags: toggled(t.tags, val) });
       }
       case "addlabel": return this.addLabel();
       case "addchannel": return this.addChannel();
@@ -591,9 +595,7 @@ class FamilyTasksPanel extends HTMLElement {
       case "add": return this.addTask();
       case "newvis": this.create.touched = true; this.create.visibility = val; return this.render();
       case "newperson": {
-        const set = new Set(this.create.assignees);
-        set.has(val) ? set.delete(val) : set.add(val);
-        this.create.assignees = [...set];
+        this.create.assignees = toggled(this.create.assignees, val);
         this.create.touched = true;
         return this.render();
       }
@@ -619,9 +621,7 @@ class FamilyTasksPanel extends HTMLElement {
       }
       case "vis": this.pop = null; return this.update({ visibility: val });
       case "person": {
-        const set = new Set(t.assignees);
-        set.has(val) ? set.delete(val) : set.add(val);
-        return this.update({ assignees: [...set] });
+        return this.update({ assignees: toggled(t.assignees, val) });
       }
       case "prio": this.pop = null; return this.update({ priority: Number(val) });
       case "due": return this.update({ due_date: val === "none" ? null : addDays(Number(val)), ...(val === "none" ? { due_time: null } : {}) });
@@ -727,7 +727,7 @@ class FamilyTasksPanel extends HTMLElement {
     for (const [s, x] of bars) if (x) $(s) && ($(s).scrollLeft = x);
     this._fit();
     if (focus) {
-      const el = this.shadowRoot.querySelector(`[data-key="${focus}"]`);
+      const el = this.shadowRoot.querySelector(`[data-key="${CSS.escape(focus)}"]`);
       if (el) {
         if (el.dataset.in) el.value = value;
         el.focus({ preventScroll: true });

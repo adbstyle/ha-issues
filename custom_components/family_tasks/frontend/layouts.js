@@ -11,7 +11,7 @@ export const LayoutMixin = {
     const view = this.currentView();
     const f = this.filter();
     const items = scope(this.tasks, view.layout, this.me.id).filter((t) => matches(t, f, this.query));
-    if (view.layout === "board") return this.boardHtml(items, f.group === "status" ? "none" : f.group);
+    if (view.layout === "board") return this.boardHtml(items, this.groupBy());
     const order = view.layout === "archive" ? byDone : view.layout === "list" ? byNumber : byUrgency;
     return this.tableHtml([...items].sort(order), f.group);
   },
@@ -37,7 +37,7 @@ export const LayoutMixin = {
   isFolded(by, group) { return this.folded.has(`${this.view}:${by}:${group.key}`); },
 
   boardHtml(items, by) {
-    const tabs = COL_KEYS.map((col) => `<button type="button" class="ds-tab" aria-selected="${this.mcol === col}" data-act="mcol" data-val="${col}" data-col="${col}">${COLS[col]} <span class="ds-badge">${items.filter((t) => colOf(t) === col).length}</span></button>`).join("");
+    const tabs = COL_KEYS.map((col) => `<button type="button" class="ds-tab" role="tab" aria-selected="${this.mcol === col}" data-act="mcol" data-val="${col}" data-col="${col}">${COLS[col]} <span class="ds-badge">${items.filter((t) => colOf(t) === col).length}</span></button>`).join("");
     const columns = (list, lane) => COL_KEYS.map((col) => {
       const cards = list.filter((t) => colOf(t) === col).sort(col === "fertig" ? byDone : byUrgency);
       const all = col !== "fertig" || this.allDone;
@@ -84,7 +84,7 @@ export const LayoutMixin = {
     const who = t.assignees.length
       ? t.assignees.map((id) => `<span class="person">${this.avatar(id)}<span>${esc(this.name(id))}</span></span>`).join("")
       : `<span class="none">${tr("Nicht zugewiesen")}</span>`;
-    return `<div class="trow ${t.completed ? "done" : ""}" tabindex="0" data-act="open" data-id="${t.id}" role="row">
+    return `<div class="trow ${t.completed ? "done" : ""}" tabindex="0" data-act="open" data-id="${t.id}">
       <span class="issue">${typeIcon(t.type)}<a class="key keylink" href="${esc(this.url(t))}" tabindex="-1">${key(t)}</a><span class="t">${esc(t.title)}</span></span>
       <span class="status">${lozenge(colOf(t))}</span>
       <span class="who">${who}</span>
@@ -94,14 +94,16 @@ export const LayoutMixin = {
   tableHtml(items, by) {
     if (!items.length) return `<p class="empty">${tr("Keine Issues passen zu diesem Filter.")}</p>`;
     let left = this.limit;
+    let cut = false;
     const rows = this.groups(items, by).map((g) => {
       const folded = by !== "none" && this.isFolded(by, g);
       const shown = folded ? [] : g.items.slice(0, Math.max(0, left));
       left -= shown.length;
+      cut ||= !folded && shown.length < g.items.length;
       return `${by === "none" ? "" : this.groupHead(by, g)}${shown.map((t) => this.rowHtml(t)).join("")}`;
     }).join("");
-    return `<div class="table" role="table"><div class="thead" role="row"><span>Issue</span><span>${tr("Status")}</span><span>${tr("Zuständig")}</span><span>${tr("Frist")}</span></div>
-      ${rows}${left <= 0 && items.length > this.limit ? button("more", "", tr("Mehr anzeigen"), "ds-btn-subtle") : ""}</div>`;
+    return `<div class="table"><div class="thead"><span>Issue</span><span>${tr("Status")}</span><span>${tr("Zuständig")}</span><span>${tr("Frist")}</span></div>
+      ${rows}${cut ? button("more", "", tr("Mehr anzeigen"), "ds-btn-subtle") : ""}</div>`;
   },
 };
 

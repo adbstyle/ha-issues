@@ -227,7 +227,7 @@ export const DetailMixin = {
       return Array.isArray(v) ? v.join(", ") : v;
     };
     if (h.action === "changed") return `· ${FIELD[h.field] || h.field}${h.field === "notes" ? ` ${tr("geändert")}` : `: ${show(h.field, h.from)} → ${show(h.field, h.to)}`}`;
-    if (h.action === "created") return tr("hat diese Karte erstellt");
+    if (h.action === "created") return tr("hat dieses Issue erstellt");
     if (h.action.startsWith("subtask")) return `· ${ACTION[h.action]}: ${h.to ?? h.from}`;
     return `· ${ACTION[h.action]}`;
   },

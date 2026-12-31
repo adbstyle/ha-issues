@@ -2,15 +2,17 @@
 // Tests: tests/js (node --test).
 
 export const TYPES = ["task", "idea"];
+export const toggled = (list, value) => (list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
+export const DUE_KEYS = ["late", "week", "month", "later", "none"];
 export const COL_KEYS = ["offen", "laufend", "wartet", "fertig"];
 export const PICKS = ["type", "status", "tags", "vis", "due"];
 export const LISTS = ["who", ...PICKS];
-export const ARCHIVE_DAYS = 14;
+const ARCHIVE_DAYS = 14;
 export const MAX_TABS = 6;
 // [Kennung, Name, Darstellung]
 export const BUILTINS = [["board", "Board", "board"], ["mine", "Für dich", "mine"], ["plan", "Zeitplan", "plan"], ["list", "Liste", "list"], ["archive", "Archiv", "archive"]];
 
-export const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 export const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
 
 export const key = (t) => `I-${t.number}`;
@@ -34,8 +36,6 @@ export function dueBucket(t) {
   if ((t.due_date && t.due_date < today) || (t.follow_up && t.follow_up <= today)) return "late";
   return next <= addDays(7) ? "week" : next <= addDays(30) ? "month" : "later";
 }
-
-export const layoutOf = (views, id) => views.find((v) => v.id === id)?.layout || "board";
 
 /** Eingebaute und eigene Ansichten in der Reihenfolge der Reiter. */
 export function allViews(state, label) {
@@ -88,7 +88,7 @@ export function groupItems(items, by, people = []) {
     assignee: [...people, "none"],
     type: TYPES,
     status: COL_KEYS,
-    due: ["late", "week", "month", "later", "none", "done"],
+    due: [...DUE_KEYS, "done"],
   }[by];
   if (!keys) return [{ key: "", items }];
   const has = {
