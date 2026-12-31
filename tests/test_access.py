@@ -867,8 +867,12 @@ async def test_preset_views(hass, entry, board, users):
                    board.delete_view(merlin, "plan"), board.rename_view(merlin, "plan", "x")):
         with pytest.raises(NotFound):
             await change
+    await board.restore_view(merlin, "plan")
+    assert board.views(merlin)["hidden"] == ["mine", "archive"]
+    with pytest.raises(NotFound):
+        await board.restore_view(merlin, "plan")
     await hass.config_entries.async_reload(entry.entry_id)
-    assert entry.runtime_data.views(merlin)["hidden"] == ["mine", "plan", "archive"]
+    assert entry.runtime_data.views(merlin)["hidden"] == ["mine", "archive"]
 
 
 @pytest.mark.parametrize("name, layout, filters", [

@@ -11,7 +11,7 @@ language. Some error messages returned to AI tools are German.
 
 - Two issue types: task and idea
 - Built-in views: board (to do, in progress, waiting, done; drag with mouse or finger), «for you» (preset to your own issues, grouped by due date), schedule, list, archive (preset filter: completed more than 14 days ago)
-- Your own views (board or list), each with its saved default filter and grouping. Built-in views can be renamed; all but board and list can be removed. Views and filters are per person
+- Your own views (board or list), each with its saved default filter and grouping. Built-in views can be renamed; all but board and list can be removed, and added back with «+». Views and filters are per person
 - Filter by assignee, type, status, label, visibility and date; group by assignee, type, status or date
 - Every issue has a fixed number (`I-12`) and its own address (`/family-tasks/I-12`); old `AUF-12` links still work
 - «Copy link» uses the address that also works on the go: your external URL if you set one, otherwise your own Home Assistant Cloud (Nabu Casa) address, otherwise the one you have open

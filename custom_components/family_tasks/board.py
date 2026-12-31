@@ -767,6 +767,13 @@ class Board:
 
         await self._async_views(user, change)
 
+    async def restore_view(self, user: User | None, view_id: str) -> None:
+        def change(state: dict[str, Any]) -> None:
+            if not views.restore(state, view_id):
+                raise NotFound("Ansicht nicht gefunden")
+
+        await self._async_views(user, change)
+
     async def save_view(self, user: User | None, view_id: str, filters: dict[str, Any]) -> None:
         """Den Filter als Standard dieser Ansicht speichern."""
         def change(state: dict[str, Any]) -> None:

@@ -137,6 +137,11 @@ async def ws_view_delete(board, user, msg):
     await board.delete_view(user, msg["view_id"])
 
 
+@_command("view/restore", {vol.Required("view_id"): str})
+async def ws_view_restore(board, user, msg):
+    await board.restore_view(user, msg["view_id"])
+
+
 @_command("view/save", {vol.Required("view_id"): str, vol.Required("filter"): dict})
 async def ws_view_save(board, user, msg):
     await board.save_view(user, msg["view_id"], msg["filter"])
@@ -189,6 +194,6 @@ def async_register(hass: HomeAssistant) -> None:
         ws_add, ws_update, ws_delete, ws_sub_add, ws_sub_update, ws_sub_delete,
         ws_comment_add, ws_comment_delete,
         ws_link_add, ws_link_delete, ws_import, ws_ai_access, ws_subscribe,
-        ws_view_add, ws_view_rename, ws_view_delete, ws_view_save,
+        ws_view_add, ws_view_rename, ws_view_delete, ws_view_save, ws_view_restore,
     ):
         websocket_api.async_register_command(hass, command)

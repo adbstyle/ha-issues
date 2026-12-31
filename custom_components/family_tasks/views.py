@@ -79,5 +79,13 @@ def delete(state: dict[str, Any], view_id: str) -> bool:
     return True
 
 
+def restore(state: dict[str, Any], view_id: str) -> bool:
+    """Eine gelöschte vorgegebene Ansicht zurückholen, mit ihrem vorgegebenen Filter."""
+    if view_id not in state.get("hidden", []):
+        return False
+    state["hidden"].remove(view_id)
+    return True
+
+
 def own(state: dict[str, Any], view_id: str) -> dict[str, Any] | None:
     return next((v for v in state["own"] if v["id"] == view_id), None)

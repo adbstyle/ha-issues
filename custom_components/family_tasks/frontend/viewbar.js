@@ -1,6 +1,6 @@
 // Reiter (gespeicherte Ansichten), Filterzeile wie in Jira und die Menüs dazu.
 import { tr, words } from "./i18n.js?v=0.9.3";
-import { toggled, FIXED, DONE_KEYS, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.9.3";
+import { toggled, BUILTINS, FIXED, DONE_KEYS, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.9.3";
 import { TYPE_NAMES, VIS, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.9.3";
 import { DUE_NAMES } from "./layouts.js?v=0.9.3";
 
@@ -8,6 +8,7 @@ const BUILTIN_NAMES = words({ Board: "Board", "Für dich": "Für dich", Zeitplan
 const CATS = words({ type: "Typ", status: "Status", tags: "Label", vis: "Sichtbarkeit", due: "Termin", done: "Erledigt am" });
 const DONE_NAMES = words({ recent: "Letzte 14 Tage", old: "Vor mehr als 14 Tagen" });
 const GROUP_NAMES = words({ none: "Keine", assignee: "Zuständig", type: "Typ", status: "Status", due: "Termin" });
+const RESTORE_HINTS = words({ mine: "Deine Issues nach Termin", plan: "Offene Issues nach Termin", archive: "Lange Erledigtes" });
 const FACES = 6;
 
 export const ViewMixin = {
@@ -159,6 +160,14 @@ export const ViewMixin = {
         else this.viewState.names = { ...this.viewState.names, [n.id]: name };
         this.naming = null;
       }
+    } else if (this.viewState.hidden?.includes(n.layout)) {
+      if (await this.send("view/restore", { view_id: n.layout })) {
+        if (name) await this.send("view/rename", { view_id: n.layout, name });
+        this.viewState.hidden = this.viewState.hidden.filter((id) => id !== n.layout);
+        if (name) this.viewState.names = { ...this.viewState.names, [n.layout]: name };
+        this.naming = null;
+        return this.showView(n.layout);
+      }
     } else {
       const view = await this.send("view/add", { name: name || BUILTIN_NAMES[n.layout === "board" ? "Board" : "Liste"], layout: n.layout });
       if (view) {
@@ -188,8 +197,8 @@ export const ViewMixin = {
     const id = this.currentView().id;
     this.pop = null;
     if (!(await this.send("view/delete", { view_id: id }))) return;
-    if (this.viewState.own.some((v) => v.id === id)) this.viewState.own = this.viewState.own.filter((v) => v.id !== id);
-    else this.viewState.hidden = [...(this.viewState.hidden || []), id];
+    this.viewState.own = this.viewState.own.filter((v) => v.id !== id);
+    if (BUILTINS.some(([builtin]) => builtin === id) && !this.viewState.hidden?.includes(id)) this.viewState.hidden = [...(this.viewState.hidden || []), id];
     this.showView("board");
   },
 
@@ -198,11 +207,16 @@ export const ViewMixin = {
     const rename = n.mode === "rename";
     const title = tr(rename ? "Ansicht umbenennen" : "Ansicht hinzufügen");
     const layouts = [["board", "Board", "Spalten nach Status"], ["list", "Liste", "Eine Zeile je Issue"]];
+    // Gelöschte vorgegebene Ansichten stehen hier wieder zur Wahl.
+    const gone = BUILTINS.filter(([id]) => this.viewState.hidden?.includes(id));
+    const choices = [...layouts.map(([id, name, text]) => [id, id, BUILTIN_NAMES[name], tr(text)]),
+      ...gone.map(([id, name]) => [id, "list", BUILTIN_NAMES[name], RESTORE_HINTS[id]])];
+    const fallback = choices.find(([id]) => id === n.layout)?.[2] || BUILTIN_NAMES.Liste;
     return `<div class="blanket form"><div class="modal narrow small" role="dialog" aria-label="${title}">
       <header class="modalbar"><h1>${title}</h1><span class="grow"></span>${button("closenaming", "", icon("close"), "ds-btn-subtle ds-btn-icon", `aria-label="${tr("Schliessen")}"`)}</header>
       <div class="form-body">
-        ${rename ? "" : `<div class="choices" role="radiogroup" aria-label="${tr("Darstellung")}">${layouts.map(([id, name, text]) => `<button type="button" class="choice" role="radio" aria-checked="${n.layout === id}" data-act="layout" data-val="${id}" data-key="layout-${id}">${icon(id)}<span><b>${BUILTIN_NAMES[name]}</b><small>${tr(text)}</small></span></button>`).join("")}</div>`}
-        <label><span class="ds-label">${tr("Name der Ansicht")}</span><input class="ds-field" data-in="viewname" data-key="viewname" maxlength="50" value="${esc(n.name)}" placeholder="${BUILTIN_NAMES[n.layout === "board" ? "Board" : "Liste"]}" enterkeyhint="done"></label>
+        ${rename ? "" : `<div class="choices" role="radiogroup" aria-label="${tr("Darstellung")}">${choices.map(([id, symbol, name, text]) => `<button type="button" class="choice" role="radio" aria-checked="${n.layout === id}" data-act="layout" data-val="${id}" data-key="layout-${id}">${icon(symbol)}<span><b>${name}</b><small>${text}</small></span></button>`).join("")}</div>`}
+        <label><span class="ds-label">${tr("Name der Ansicht")}</span><input class="ds-field" data-in="viewname" data-key="viewname" maxlength="50" value="${esc(n.name)}" placeholder="${fallback}" enterkeyhint="done"></label>
         ${rename ? "" : `<small>${tr("Nur du siehst diese Ansicht. Mit «Speichern» legst du ihren Standardfilter fest.")}</small>`}
       </div>
       <footer><span class="grow"></span>${button("closenaming", "", tr("Abbrechen"), "ds-btn-subtle")}${button("confirmnaming", "", tr(rename ? "Speichern" : "Hinzufügen"), "ds-btn-primary")}</footer></div></div>`;
