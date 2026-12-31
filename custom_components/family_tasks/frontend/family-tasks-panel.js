@@ -437,7 +437,7 @@ class FamilyTasksPanel extends HTMLElement {
     (hit || (titled.length === 1 ? titled[0] : rows.length === 1 ? rows[0] : null))?.click();
   }
   _filterRows(q) {
-    this.shadowRoot.querySelectorAll(".pop [data-search]").forEach((r) => { r.hidden = !r.dataset.search.includes(q.toLowerCase().replace(/^auf-/, "i-")); });
+    this.shadowRoot.querySelectorAll(".pop [data-search]").forEach((r) => { r.hidden = !r.dataset.search.includes(q.toLowerCase().replace(/^auf-(?=\d)/, "i-")); });
   }
   // Formatierung als Markdown in die Beschreibung einsetzen.
   format(kind) {

@@ -2,3 +2,5 @@
 asyncio_mode = "auto"
 pythonpath = ["."]
 testpaths = ["tests"]
+# Home Assistant muss vor httpx geladen sein; in welcher Reihenfolge die Plugins sonst kommen, ist Zufall.
+addopts = "-p pytest_homeassistant"
