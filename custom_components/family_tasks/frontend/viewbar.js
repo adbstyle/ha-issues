@@ -1,8 +1,8 @@
 // Reiter (gespeicherte Ansichten), Filterzeile wie in Jira und die Menüs dazu.
-import { tr, words } from "./i18n.js?v=0.10.0";
-import { toggled, BUILTINS, FIXED, DONE_KEYS, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.10.0";
-import { TYPE_NAMES, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.10.0";
-import { DUE_NAMES } from "./layouts.js?v=0.10.0";
+import { tr, words } from "./i18n.js?v=0.10.1";
+import { toggled, BUILTINS, FIXED, DONE_KEYS, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.10.1";
+import { TYPE_NAMES, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.10.1";
+import { DUE_NAMES } from "./layouts.js?v=0.10.1";
 
 const BUILTIN_NAMES = words({ Board: "Board", "Für dich": "Für dich", Zeitplan: "Zeitplan", Liste: "Liste", Archiv: "Archiv" });
 const CATS = words({ type: "Typ", status: "Status", tags: "Label", vis: "Sichtbarkeit", due: "Termin", done: "Erledigt am" });
@@ -53,16 +53,21 @@ export const ViewMixin = {
     this.render();
   },
 
-  viewIcon(v) { return v.layout === "board" || v.layout === "list" ? icon(v.layout) : ""; },
+  // Das Symbol folgt fest der Darstellung: Board oder Liste.
+  viewIcon(v) { return icon(v.layout === "board" ? "board" : "list"); },
 
   tabsHtml() {
     const current = this.currentView();
     const { shown, more } = splitTabs(this.views(), current.id, MAX_TABS);
-    const tabs = shown.map((v) => `<button type="button" class="ds-tab" role="tab" aria-selected="${current.id === v.id}" data-act="view" data-val="${esc(v.id)}" data-key="tab-${esc(v.id)}">${this.viewIcon(v)}${esc(v.name)}</button>`).join("");
+    // Beim Überfahren eines Reiters wird aus seinem Symbol der Knopf für sein Menü.
+    const tabs = shown.map((v) => {
+      const open = this.pop?.name === "viewmenu" && this.pop.view === v.id;
+      const label = tr("Weitere Aktionen");
+      return `<span class="tabwrap" role="presentation"><button type="button" class="ds-tab" role="tab" aria-selected="${current.id === v.id}" data-act="view" data-val="${esc(v.id)}" data-key="tab-${esc(v.id)}">${this.viewIcon(v)}${esc(v.name)}</button>${button("pop", "viewmenu", icon("more"), `ds-btn-subtle ds-btn-icon tabmore ${open ? "ds-btn-selected" : ""}`, `data-view="${esc(v.id)}" data-key="more-${esc(v.id)}" aria-haspopup="menu" aria-expanded="${open}" aria-label="${label}: ${esc(v.name)}" title="${label}"`)}</span>`;
+    }).join("");
     const icons = (label) => `aria-label="${label}" title="${label}" data-key="${label}"`;
     return `<nav class="ds-tabs" aria-label="${tr("Ansicht")}"><div class="tablist" role="tablist">${tabs}</div>
       ${more.length ? button("pop", "views", `${tr("Mehr")} <span class="ds-badge">${more.length}</span> ${icon("chev")}`, "ds-btn-subtle") : ""}
-      ${button("pop", "viewmenu", icon("more"), "ds-btn-subtle ds-btn-icon", icons(tr("Ansicht bearbeiten")))}
       ${button("addview", "", icon("plus"), "ds-btn-subtle ds-btn-icon", icons(tr("Ansicht hinzufügen")))}</nav>`;
   },
 
@@ -100,7 +105,7 @@ export const ViewMixin = {
     }
     if (name === "viewmenu") {
       return { title: tr("Ansicht bearbeiten"), body: menuRow("rename", "", false, tr("Umbenennen"))
-        + (FIXED.includes(this.currentView().id) ? "" : menuRow("delview", "", false, `${icon("trash")} ${tr("Löschen")}`)) };
+        + (FIXED.includes(this.pop.view) ? "" : menuRow("delview", "", false, `${icon("trash")} ${tr("Löschen")}`)) };
     }
     if (name === "people") {
       return {
@@ -144,9 +149,13 @@ export const ViewMixin = {
   },
 
   // ---------- Ansichten anlegen, umbenennen, speichern, löschen ----------
+  // Die Ansicht, deren Menü offen ist; sonst die angezeigte.
+  menuView() {
+    return this.views().find((v) => v.id === this.pop?.view) || this.currentView();
+  },
   openNaming(mode) {
+    const view = this.menuView();
     this.pop = null;
-    const view = this.currentView();
     this.naming = { mode, id: view.id, layout: "board", name: mode === "rename" ? view.name : "" };
     this.render();
     this.input("viewname")?.focus();
@@ -200,12 +209,13 @@ export const ViewMixin = {
   },
 
   async deleteView() {
-    const id = this.currentView().id;
+    const id = this.menuView().id;
     this.pop = null;
     if (!(await this.send("view/delete", { view_id: id }))) return;
     this.viewState.own = this.viewState.own.filter((v) => v.id !== id);
     if (BUILTINS.some(([builtin]) => builtin === id) && !this.viewState.hidden?.includes(id)) this.viewState.hidden = [...(this.viewState.hidden || []), id];
-    this.showView("board");
+    if (this.view === id) return this.showView("board");
+    this.render();
   },
 
   namingHtml() {

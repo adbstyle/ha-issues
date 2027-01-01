@@ -194,6 +194,7 @@ const EN = {
   "Zu viele Kommentare": "Too many comments",
   "Kommentare löscht nur, wer sie geschrieben hat": "Only the author can delete a comment",
   "Bearbeiten": "Edit",
+  "Weitere Aktionen": "More actions",
   "Deine Issues nach Termin": "Your issues by due date",
   "Offene Issues nach Termin": "Open issues by due date",
   "Lange Erledigtes": "Completed long ago",
