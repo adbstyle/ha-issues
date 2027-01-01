@@ -887,6 +887,16 @@ async def test_preset_views(hass, entry, board, users):
     assert entry.runtime_data.views(merlin)["hidden"] == ["mine", "archive"]
 
 
+async def test_view_order_belongs_to_one_account(hass, entry, board, users):
+    await board.order_views(users["merlin"], ["list", "board"])
+    assert board.views(users["merlin"])["order"] == ["list", "board"]
+    assert "order" not in board.views(users["kind"])
+    with pytest.raises(Invalid):
+        await board.order_views(users["merlin"], ["x" * 65])
+    await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.runtime_data.views(users["merlin"])["order"] == ["list", "board"]
+
+
 @pytest.mark.parametrize("name, layout, filters", [
     ("", "list", {}), ("x" * 51, "list", {}), ("x", "grid", {}), ("x", "list", {"group": "tags"}),
     ("x", "list", {"type": ["bug"]}), ("x", "list", {"unbekannt": []}),

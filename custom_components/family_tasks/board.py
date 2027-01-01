@@ -1000,6 +1000,12 @@ class Board:
 
         await self._async_views(user, change)
 
+    async def order_views(self, user: User | None, ids: list[str]) -> None:
+        def change(state: dict[str, Any]) -> None:
+            state["order"] = views.ORDER(ids)
+
+        await self._async_views(user, change)
+
     async def save_view(self, user: User | None, view_id: str, filters: dict[str, Any]) -> None:
         """Den Filter als Standard dieser Ansicht speichern."""
         def change(state: dict[str, Any]) -> None:

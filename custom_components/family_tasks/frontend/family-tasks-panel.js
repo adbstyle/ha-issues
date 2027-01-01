@@ -599,6 +599,7 @@ class FamilyTasksPanel extends HTMLElement {
       case "addview": return this.openNaming("new");
       case "rename": return this.openNaming("rename");
       case "delview": return this.deleteView();
+      case "moveview": return this.moveView(Number(val));
       case "closenaming": return this.closeNaming();
       case "confirmnaming": return this.confirmNaming();
       case "layout": this.naming.layout = val; return this.render();

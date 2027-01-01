@@ -104,7 +104,11 @@ export const ViewMixin = {
       return { title: tr("Weitere Ansichten"), body: more.map((v) => menuRow("view", v.id, false, `${this.viewIcon(v)} ${esc(v.name)}`)).join("") };
     }
     if (name === "viewmenu") {
+      const ids = this.views().map((v) => v.id);
+      const at = ids.indexOf(this.pop.view);
       return { title: tr("Ansicht bearbeiten"), body: menuRow("rename", "", false, tr("Umbenennen"))
+        + (at > 0 ? menuRow("moveview", "-1", false, tr("Reiter nach links schieben")) : "")
+        + (at < ids.length - 1 ? menuRow("moveview", "1", false, tr("Reiter nach rechts schieben")) : "")
         + (FIXED.includes(this.pop.view) ? "" : menuRow("delview", "", false, `${icon("trash")} ${tr("Löschen")}`)) };
     }
     if (name === "people") {
@@ -205,6 +209,19 @@ export const ViewMixin = {
     if (view.builtin) this.viewState.defaults = { ...this.viewState.defaults, [view.id]: clean };
     else view.filter = clean;
     if (this.changedFilter === clean) this.changedFilter = null;
+    this.render();
+  },
+
+  async moveView(step) {
+    const ids = this.views().map((v) => v.id);
+    const at = ids.indexOf(this.menuView().id);
+    this.pop = null;
+    [ids[at], ids[at + step]] = [ids[at + step], ids[at]];
+    const before = this.viewState.order;
+    this.viewState.order = ids;
+    this.render();
+    if (await this.send("view/order", { ids })) return;
+    this.viewState.order = before;
     this.render();
   },
 

@@ -195,6 +195,8 @@ const EN = {
   "Kommentare löscht nur, wer sie geschrieben hat": "Only the author can delete a comment",
   "Bearbeiten": "Edit",
   "Weitere Aktionen": "More actions",
+  "Reiter nach links schieben": "Move tab left",
+  "Reiter nach rechts schieben": "Move tab right",
   "Deine Issues nach Termin": "Your issues by due date",
   "Offene Issues nach Termin": "Open issues by due date",
   "Lange Erledigtes": "Completed long ago",
