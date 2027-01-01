@@ -1,8 +1,8 @@
 // Reiter (gespeicherte Ansichten), Filterzeile wie in Jira und die Menüs dazu.
-import { tr, words } from "./i18n.js?v=0.9.3";
-import { toggled, BUILTINS, FIXED, DONE_KEYS, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.9.3";
-import { TYPE_NAMES, VIS, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.9.3";
-import { DUE_NAMES } from "./layouts.js?v=0.9.3";
+import { tr, words } from "./i18n.js?v=0.10.0";
+import { toggled, BUILTINS, FIXED, DONE_KEYS, DUE_KEYS, LISTS, PICKS, TYPES, COL_KEYS, MAX_TABS, allViews, splitTabs, savedFilter, sameFilter } from "./model.js?v=0.10.0";
+import { TYPE_NAMES, esc, icon, typeIcon, lozenge, tag, button, menuRow, menuCheck } from "./util.js?v=0.10.0";
+import { DUE_NAMES } from "./layouts.js?v=0.10.0";
 
 const BUILTIN_NAMES = words({ Board: "Board", "Für dich": "Für dich", Zeitplan: "Zeitplan", Liste: "Liste", Archiv: "Archiv" });
 const CATS = words({ type: "Typ", status: "Status", tags: "Label", vis: "Sichtbarkeit", due: "Termin", done: "Erledigt am" });
@@ -20,8 +20,9 @@ export const ViewMixin = {
   },
   saved() {
     const filter = savedFilter(this.viewState, this.currentView(), this.me?.id);
-    // Wer nicht mehr zur Familie gehört, liesse sich sonst nicht abwählen.
+    // Wer nicht mehr mitmacht oder welches Team es nicht mehr gibt, liesse sich sonst nicht abwählen.
     filter.who = filter.who.filter((id) => id === "none" || this.people.some((p) => p.id === id));
+    filter.vis = filter.vis.filter((v) => !v.startsWith("team:") || this.team(v));
     return filter;
   },
   // Auf dem Board sind die Spalten schon der Status.
@@ -121,7 +122,12 @@ export const ViewMixin = {
   filterOptions(cat) {
     if (cat === "type") return TYPES.map((k) => [k, `${typeIcon(k)} ${TYPE_NAMES[k]}`]);
     if (cat === "status") return COL_KEYS.map((k) => [k, lozenge(k)]);
-    if (cat === "vis") return Object.keys(VIS).map((k) => [k, VIS[k]]);
+    if (cat === "vis") {
+      // Die eigenen Teams und jene, deren Issues man sieht.
+      const used = [...this.myTeams(), ...this.tasks.map((x) => x.visibility), ...this.filter().vis];
+      const teams = this.teams.map((t) => `team:${t.id}`).filter((v) => used.includes(v));
+      return ["privat", ...teams, "alle"].map((v) => [v, esc(this.vis(v).name)]);
+    }
     if (cat === "done") return DONE_KEYS.map((k) => [k, DONE_NAMES[k]]);
     if (cat === "due") return DUE_KEYS.map((k) => [k, DUE_NAMES[k]]);
     const tags = [...new Set([...this.tasks.flatMap((x) => x.tags), ...this.filter().tags.filter(Boolean)])].sort((a, b) => a.localeCompare(b, "de"));

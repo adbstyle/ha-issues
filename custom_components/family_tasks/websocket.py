@@ -117,6 +117,29 @@ async def ws_import(board, user, msg):
     return await board.import_tasks(user, msg["records"])
 
 
+@_command("settings/get", {})
+async def ws_settings(board, user, msg):
+    return await board.settings(user)
+
+
+@_command("settings/members", {vol.Required("members"): [str], vol.Optional("successors", default=dict): {str: str}})
+async def ws_members(board, user, msg):
+    await board.set_members(user, msg["members"], msg["successors"])
+
+
+@_command(
+    "settings/team/save",
+    {vol.Required("name"): str, vol.Required("members"): [str], vol.Optional("team_id"): str},
+)
+async def ws_team_save(board, user, msg):
+    return await board.save_team(user, msg["name"], msg["members"], msg.get("team_id"))
+
+
+@_command("settings/team/delete", {vol.Required("team_id"): str})
+async def ws_team_delete(board, user, msg):
+    await board.delete_team(user, msg["team_id"])
+
+
 @_command("ai_access", {vol.Required("enabled"): bool})
 async def ws_ai_access(board, user, msg):
     await board.set_ai_access(user, msg["enabled"])
@@ -159,6 +182,7 @@ async def ws_subscribe(hass, connection, msg):
         return {
             "people": await board.people(connection.user),
             "me": board.me(connection.user),
+            "teams": board.team_list(connection.user),
             "tasks": board.tasks(connection.user),
             "views": board.views(connection.user),
             "url": external_url(hass),
@@ -195,5 +219,6 @@ def async_register(hass: HomeAssistant) -> None:
         ws_comment_add, ws_comment_delete,
         ws_link_add, ws_link_delete, ws_import, ws_ai_access, ws_subscribe,
         ws_view_add, ws_view_rename, ws_view_delete, ws_view_save, ws_view_restore,
+        ws_settings, ws_members, ws_team_save, ws_team_delete,
     ):
         websocket_api.async_register_command(hass, command)

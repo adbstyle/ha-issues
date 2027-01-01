@@ -1,7 +1,7 @@
 // Die Aufgabe im Fenster, das Formular zum Erstellen und die Menüs dazu.
-import { tr, words, locale } from "./i18n.js?v=0.9.3";
-import { colOf, key, TYPES, isArchived } from "./model.js?v=0.9.3";
-import { COLS, TYPE_NAMES, PRIO, VIS, VIS_ICON, VIS_HINT, LOZ, esc, icon, typeIcon, prioIcon, lozenge, tag, button, menuRow, menuCheck, niceDate, dateChip } from "./util.js?v=0.9.3";
+import { tr, words, locale } from "./i18n.js?v=0.10.0";
+import { colOf, key, TYPES, isArchived } from "./model.js?v=0.10.0";
+import { COLS, TYPE_NAMES, PRIO, LOZ, esc, icon, typeIcon, prioIcon, lozenge, tag, button, menuRow, menuCheck, niceDate, dateChip } from "./util.js?v=0.10.0";
 
 // Schreibweisen, unter denen jemand mit «@» erwähnt wird; der Vorname genügt, wenn er
 // eindeutig ist. Dieselbe Regel wie `mentioned` in board.py, das allein entscheidet.
@@ -171,7 +171,7 @@ export const DetailMixin = {
 
     const tab = this.ui.tab || "comments";
     const comments = t.comments.map((c) => ({ ts: c.ts, html: `<li>${this.avatar(c.by, "ds-avatar-lg")}<div><b>${esc(this.name(c.by))}</b> <small>${esc(ago(c.ts))}</small><div class="md">${markdown(c.text, this.mentionsOf(c))}</div>${c.by === this.me.id ? `<button type="button" class="textlink" data-act="comdel" data-id="${c.id}">${tr("Löschen")}</button>` : ""}</div></li>` }));
-    const history = t.history.map((h) => ({ ts: h.ts, html: `<li>${this.avatar(h.by, "ds-avatar-lg")}<div><b>${esc(this.name(h.by))}</b> ${esc(this.historyText(h))}<small class="block">${esc(ago(h.ts))}</small></div></li>` }));
+    const history = t.history.map((h) => ({ ts: h.ts, html: `<li>${this.avatar(h.by, "ds-avatar-lg")}<div><b>${esc(h.settings && !this.people.some((p) => p.id === h.by) ? tr("Administrator") : this.name(h.by))}</b> ${esc(this.historyText(h))}<small class="block">${esc(ago(h.ts))}</small></div></li>` }));
     const feed = (tab === "comments" ? comments : tab === "history" ? history : [...comments, ...history])
       .sort((a, b) => b.ts.localeCompare(a.ts)).map((x) => x.html).join("");
     const activity = `<section>${head(tr("Aktivität"))}
@@ -185,7 +185,7 @@ export const DetailMixin = {
     return `<div class="blanket sheet"><div class="modal" tabindex="-1" data-key="modal" role="dialog" aria-label="${key(t)}">
       <header class="modalbar"><span class="crumbs">${tr("Aufgaben")} /</span>${button("pop", "type", `${typeIcon(t.type)} ${icon("chev")}`, "ds-btn-subtle", `aria-label="${tr("Issue-Typ ändern")}" title="${tr("Issue-Typ ändern")}"`)}<a class="key keylink" href="${esc(this.url(t))}">${key(t)}</a>
         ${button("copylink", "", icon("link"), "ds-btn-subtle ds-btn-icon", `aria-label="${tr("Link kopieren")}" title="${tr("Link kopieren")}"`)}<span class="grow"></span>
-        ${mine || this.me.parent ? button("pop", "menu", icon("more"), "ds-btn-subtle ds-btn-icon", `aria-label="${tr("Mehr")}"`) : ""}
+        ${mine ? button("pop", "menu", icon("more"), "ds-btn-subtle ds-btn-icon", `aria-label="${tr("Mehr")}"`) : ""}
         ${button("back", "", icon("close"), "ds-btn-subtle ds-btn-icon", `aria-label="${tr("Schliessen")}"`)}</header>
       <div class="cols"><div class="mainpart">
         <textarea class="bare title ${t.completed ? "done" : ""}" rows="1" data-fit data-f="title" data-key="title" maxlength="255" aria-label="${tr("Titel")}">${esc(t.title)}</textarea>
@@ -198,7 +198,7 @@ export const DetailMixin = {
           ${button("toggle", "", `${icon("tick")} ${tr(t.completed ? "Wieder öffnen" : "Erledigen")}`, "", `data-id="${t.id}"`)}</div>
         <div class="panel"><h2>${tr("Details")}</h2>
           ${field(tr("Zuständig"), "members", t.assignees.map((id) => `<span class="person">${this.avatar(id)}${esc(this.name(id))}</span>`).join(""))}
-          ${field(tr("Sichtbar für"), "vis", `${icon(VIS_ICON[t.visibility])}${VIS[t.visibility]}`)}
+          ${field(tr("Sichtbar für"), "vis", `${icon(this.vis(t.visibility).icon)}${esc(this.vis(t.visibility).name)}`)}
           ${field(tr("Priorität"), "prio", t.priority ? `${prioIcon(t.priority)}${PRIO[t.priority]}` : "")}
           ${field(tr("Frist"), "date", t.due_date ? dateChip(t, "due_date") : "")}
           ${field(tr("Nachfassen"), "wait", t.follow_up ? dateChip(t, "follow_up") : "")}
@@ -218,7 +218,7 @@ export const DetailMixin = {
       if (v == null || v === "" || (Array.isArray(v) && !v.length)) return "–";
       if (field === "assignees") return v.map((x) => this.name(x)).join(", ");
       if (field === "priority") return PRIO[v];
-      if (field === "visibility") return VIS[v];
+      if (field === "visibility") return this.vis(v).name;
       if (field === "repeat") return repeatText(v);
       if (field === "remind") return remindText(v);
       if (field === "status") return COLS[v];
@@ -228,6 +228,7 @@ export const DetailMixin = {
     };
     if (h.action === "changed") return `· ${FIELD[h.field] || h.field}${h.field === "notes" ? ` ${tr("geändert")}` : `: ${show(h.field, h.from)} → ${show(h.field, h.to)}`}`;
     if (h.action === "created") return tr("hat dieses Issue erstellt");
+    if (h.action === "handed_over") return `· ${tr("Übergeben an {name}", { name: this.name(h.to) })}`;
     if (h.action.startsWith("subtask")) return `· ${ACTION[h.action]}: ${h.to ?? h.from}`;
     return `· ${ACTION[h.action]}`;
   },
@@ -243,7 +244,7 @@ export const DetailMixin = {
       <div class="form-body">
         ${label(`${tr("Issue-Typ")} *`, choose("type", { task: TYPE_NAMES.task, idea: TYPE_NAMES.idea }), "narrowfield")}
         ${label(`${tr("Titel")} *`, input("title", "text", `maxlength="255" placeholder="${tr(c.type === "idea" ? "Welche Idee hast du?" : "Was ist zu tun?")}" enterkeyhint="done" required`))}
-        <div><span class="ds-label">${tr("Sichtbar für")}</span><div class="choices">${Object.entries(VIS).map(([k, v]) => `<button type="button" class="choice" aria-pressed="${c.visibility === k}" data-act="newvis" data-val="${k}">${icon(VIS_ICON[k])}<span><b>${v}</b><small>${VIS_HINT[k]}</small></span></button>`).join("")}</div></div>
+        <div><span class="ds-label">${tr("Sichtbar für")}</span><div class="choices">${this.visChoices(c.visibility).map((k) => { const v = this.vis(k); return `<button type="button" class="choice" aria-pressed="${c.visibility === k}" data-act="newvis" data-val="${k}">${icon(v.icon)}<span><b>${esc(v.name)}</b><small>${esc(v.hint)}</small></span></button>`; }).join("")}</div></div>
         <div class="two">${label(tr("Spalte"), choose("col", COLS))}${label(tr("Priorität"), choose("priority", { ...PRIO }))}</div>
         <div><span class="ds-label">${tr("Zuständig")}</span><div class="chips">${this.people.filter(maySee).map((p) => button("newperson", p.id, `${this.avatar(p.id)} ${esc(p.name)}`, c.assignees.includes(p.id) ? "ds-btn-selected" : "", `aria-pressed="${c.assignees.includes(p.id)}"`)).join("")}</div></div>
         <div class="two">${label(tr("Frist"), input("due_date", "date"))}${label(tr("Uhrzeit"), input("due_time", "time"))}</div>
@@ -280,12 +281,12 @@ export const DetailMixin = {
       body = TYPES.map((k) => row("type", k, t.type === k, `${typeIcon(k)} ${TYPE_NAMES[k]}`)).join("");
     } else if (name === "add") {
       title = tr("Zum Issue hinzufügen");
-      body = [["labels", "square", "Labels"], ["members", "parents", "Zuständige"], ["date", "cal", "Frist"], ["channels", "chat", "Kanäle"], ["wait", "wait", "Warten und Nachfassen"], ["prio", "up", "Priorität"], ["vis", VIS_ICON[t.visibility], "Sichtbarkeit"]]
+      body = [["labels", "square", "Labels"], ["members", "parents", "Zuständige"], ["date", "cal", "Frist"], ["channels", "chat", "Kanäle"], ["wait", "wait", "Warten und Nachfassen"], ["prio", "up", "Priorität"], ["vis", this.vis(t.visibility).icon, "Sichtbarkeit"]]
         .map(([k, i, l]) => row("pop", k, false, `${icon(i)} ${tr(l)}`)).join("") + row("additem", "", false, `${icon("check")} ${tr("Checkliste")}`);
     } else if (name === "members") {
       title = tr("Zuständig");
       body = this.people.filter((p) => this.maySee(t, p)).map((p) => check("person", p.id, t.assignees.includes(p.id), `${this.avatar(p.id)} ${esc(p.name)}`)).join("")
-        + (t.visibility === "familie" ? "" : `<p class="pad"><small>${tr("Nur wer das Issue sehen darf, kann zuständig sein.")}</small></p>`);
+        + (t.visibility === "alle" ? "" : `<p class="pad"><small>${tr("Nur wer das Issue sehen darf, kann zuständig sein.")}</small></p>`);
     } else if (name === "labels") {
       title = tr("Labels");
       body = `<div class="pad"><input class="ds-field ds-field-compact" data-in="labelq" data-key="labelq" placeholder="${tr("Suchen oder neu anlegen")}" maxlength="50" enterkeyhint="done"></div>
@@ -309,7 +310,7 @@ export const DetailMixin = {
     } else if (name === "vis") {
       title = tr("Sichtbar für");
       body = t.created_by === this.me.id
-        ? Object.entries(VIS).map(([k, v]) => row("vis", k, t.visibility === k, `${icon(VIS_ICON[k])}<span>${v}<small>${VIS_HINT[k]}</small></span>`)).join("")
+        ? this.visChoices(t.visibility).map((k) => { const v = this.vis(k); return row("vis", k, t.visibility === k, `${icon(v.icon)}<span>${esc(v.name)}<small>${esc(v.hint)}</small></span>`); }).join("")
         : `<p class="pad"><small>${esc(tr("Die Sichtbarkeit ändert nur {name}.", { name: this.name(t.created_by) }))}</small></p>`;
     } else if (name === "column") {
       title = tr("Verschieben nach");

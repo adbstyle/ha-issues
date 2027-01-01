@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import voluptuous as vol
 
-from .const import STATUSES, TYPES, VISIBILITIES
+from .const import STATUSES, TYPES, VISIBILITY_PATTERN
 
 MAX_VIEWS = 30
 # Vorgegebene Ansichten; Name und Standardfilter lassen sich ändern. Löschen geht bei allen ausser Board und Liste.
@@ -28,7 +28,7 @@ FILTER = vol.Schema(
         vol.Optional("status"): _values(vol.In((*STATUSES, "fertig"))),
         # Der leere Eintrag steht für «Ohne Label».
         vol.Optional("tags"): _values(vol.All(str, vol.Length(max=50))),
-        vol.Optional("vis"): _values(vol.In(VISIBILITIES)),
+        vol.Optional("vis"): _values(vol.All(str, vol.Match(rf"^(?:{VISIBILITY_PATTERN})$"))),
         vol.Optional("due"): _values(vol.In(DUE)),
         vol.Optional("done"): _values(vol.In(("recent", "old"))),
         vol.Optional("group"): vol.In(GROUPS),

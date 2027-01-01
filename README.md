@@ -1,6 +1,6 @@
 # Family Tasks for Home Assistant (`family_tasks`)
 
-One shared task board for the family inside Home Assistant, with visibility per issue.
+One shared task board for your household inside Home Assistant, with visibility per issue.
 The integration stores everything on your own Home Assistant server.
 
 **Languages:** German and English. The interface follows the language of each person's Home Assistant
@@ -28,11 +28,18 @@ language. Some error messages returned to AI tools are German.
 | Visibility | Who sees the issue |
 |---|---|
 | Private | the person who created it |
-| Parents | the parent accounts (and the creator) |
-| Family | all family members |
+| A team | the members of that team (and the creator) |
+| Everyone | all members |
+
+**Members** are the accounts that can open «Tasks». **Teams** are named groups of members, for example
+parents. Home Assistant administrators manage both under «Settings» (the gear button), also without being
+a member themselves. You can pick the teams you are in; the form suggests your last choice.
 
 The server checks this in one place (`board.py`), for the interface and for MCP. Only the creator
-changes the visibility. The creator, and parents who can see the issue, can delete it.
+changes the visibility or deletes an issue. Importing is limited to administrators who are members.
+
+- Deleting a team makes its issues private.
+- When a person stops being a member, an administrator chooses who takes over their shared issues. Their private issues stay stored, but nobody sees them.
 
 **Limits:** Home Assistant administrators can read `.storage/family_tasks` and backups, and could
 read task titles (for mentions, also the comment) in push notification calls. Opening up a private issue also reveals its history.
@@ -50,7 +57,12 @@ While the repository is not yet listed in the Home Assistant Marketplace (HACS):
 1. In the Marketplace, add this repository as a custom repository of type «Integration» and download it.
    Or copy `custom_components/family_tasks` to `/config/custom_components/`.
 2. Restart Home Assistant.
-3. Under «Devices & services», add «Family tasks» and choose who is family and who is a parent.
+3. Under «Devices & services», add «Family tasks» and choose who takes part.
+
+**Upgrading to 0.10:** nobody sees more or less than before. «Family» becomes «Everyone», the parent
+accounts become the team «Parents» (German systems: «Eltern»). Parents can no longer delete issues of
+others. The previous data is kept once in `.storage/family_tasks.backup_pre_teams`. Older versions do not
+know teams, so restore a backup if you go back.
 
 **Upgrading to 0.9:** tasks with the label `idea` or `idee` become issues of type idea and lose that label.
 The previous data is kept once in `.storage/family_tasks.backup_pre_types`. Older versions do not know

@@ -4,27 +4,16 @@
     "step": {
       "user": {
         "title": "Family tasks",
-        "description": "Which accounts are family, and which of them are the parents?",
+        "description": "Which accounts take part? You can change this later and create teams under “Tasks”, “Settings”.",
         "data": {
-          "members": "Family",
-          "parents": "Parents"
-        }
-      },
-      "reconfigure": {
-        "title": "Family tasks",
-        "description": "Which accounts are family, and which of them are the parents?",
-        "data": {
-          "members": "Family",
-          "parents": "Parents"
+          "members": "Members"
         }
       }
     },
     "error": {
-      "members": "Select at least one account",
-      "parents": "Parents must also be selected as family"
+      "members": "Select at least one account"
     },
     "abort": {
-      "reconfigure_successful": "Accounts saved",
       "single_instance_allowed": "Family tasks"
     }
   }

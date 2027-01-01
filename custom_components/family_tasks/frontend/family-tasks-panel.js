@@ -3,16 +3,17 @@
  * Zeigt nur, was der Server für das angemeldete Konto liefert; Rechte prüft
  * ausschliesslich der Server.
  */
-import { tr, setLanguage } from "./i18n.js?v=0.9.3";
-import { PATH, addDays, key, dropChanges, toggled } from "./model.js?v=0.9.3";
-import { esc, icon, button } from "./util.js?v=0.9.3";
-import { DetailMixin, aliases } from "./detail.js?v=0.9.3";
-import { DragMixin } from "./drag.js?v=0.9.3";
-import { LayoutMixin } from "./layouts.js?v=0.9.3";
-import { ViewMixin } from "./viewbar.js?v=0.9.3";
+import { tr, setLanguage } from "./i18n.js?v=0.10.0";
+import { PATH, addDays, key, dropChanges, toggled } from "./model.js?v=0.10.0";
+import { esc, icon, button } from "./util.js?v=0.10.0";
+import { DetailMixin, aliases } from "./detail.js?v=0.10.0";
+import { DragMixin } from "./drag.js?v=0.10.0";
+import { LayoutMixin } from "./layouts.js?v=0.10.0";
+import { ViewMixin } from "./viewbar.js?v=0.10.0";
+import { SettingsMixin } from "./settings.js?v=0.10.0";
 
 const STATIC = "/family_tasks_static";
-const ASSETS = "0.9.3";
+const ASSETS = "0.10.0";
 // Jede Aufgabe hat eine eigene Adresse: /family-tasks/I-12.
 const BASE = "/family-tasks";
 const taskPath = (t) => `${BASE}/${key(t)}`;
@@ -22,7 +23,9 @@ class FamilyTasksPanel extends HTMLElement {
     super();
     this.tasks = [];
     this.people = [];
+    this.teams = [];
     this.me = null;
+    this.settings = null;
     this.query = null;
     this.open = null;
     this.ref = null; // Nummer aus der Adresse
@@ -140,6 +143,7 @@ class FamilyTasksPanel extends HTMLElement {
     this.tasks = msg.tasks || [];
     this.people = (msg.people || []).sort((a, b) => a.name.localeCompare(b.name, "de"));
     this.me = msg.me || null;
+    this.teams = msg.teams || [];
     const had = this.views().some((v) => v.id === this.view);
     this.viewState = msg.views || { own: [], defaults: {} };
     // Anderswo gelöscht: zurück zum Board, ohne deren Filter.
@@ -210,7 +214,7 @@ class FamilyTasksPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     const sheets = ["tokens", "components", "panel"].map((f) => `<link rel="stylesheet" href="${STATIC}/${f}.css?v=${ASSETS}">`).join("");
     this.shadowRoot.innerHTML = `${sheets}<div class="ds app">
-      <header class="bar"><ha-menu-button></ha-menu-button><span class="logo">${icon("tick")}</span><b class="brand"></b><span class="grow"></span><span id="ai"></span>
+      <header class="bar"><ha-menu-button></ha-menu-button><span class="logo">${icon("tick")}</span><b class="brand"></b><span class="grow"></span><span id="ai"></span><span id="admin"></span>
         ${button("create", "offen", `${icon("plus")}<span class="newlabel"></span>`, "ds-btn-primary")}</header>
       <div id="tabs"></div>
       <div class="toolbar"><label class="searchbox">${icon("search")}<input type="search" data-in="search" data-key="search"></label><div id="tools"></div></div>
@@ -230,6 +234,7 @@ class FamilyTasksPanel extends HTMLElement {
     this.shadowRoot.addEventListener("input", (e) => {
       if (e.target.dataset.in === "search") { if (this.missing()) this.close(); this.query = e.target.value; this.limit = 50; this.render(); }
       if (e.target.dataset.in === "viewname" && this.naming) this.naming.name = e.target.value;
+      if (e.target.dataset.in === "teamname" && this.settings?.team) this.settings.team.name = e.target.value;
       if (e.target.dataset.in === "labelq" || e.target.dataset.in === "linkq") this._filterRows(e.target.value);
       if (this.create && e.target.dataset.new) { this.create.touched = true; this.create[e.target.dataset.new] = e.target.type === "checkbox" ? e.target.checked : e.target.value; }
       if (e.target.dataset.draft === "desc") this.ui.draft = e.target.value;
@@ -243,6 +248,7 @@ class FamilyTasksPanel extends HTMLElement {
       if (k === "comment" && !e.isComposing && this._mentionKey(e)) return;
       if (e.key === "Escape") {
         if (this.pop) this.pop = null;
+        else if (this.settings) return this.backSettings();
         else if (this.naming) return this.closeNaming();
         else if (this.create) return this.closeCreate();
         else if (this.ui.editDesc) this.ui.editDesc = false;
@@ -258,7 +264,8 @@ class FamilyTasksPanel extends HTMLElement {
       if (e.target.tagName !== "INPUT" && !e.target.classList.contains("title") && e.target.dataset.f !== "sub") return;
       if (e.target.type === "checkbox") return;
       e.preventDefault();
-      if (e.target.dataset.new) this.addTask();
+      if (k === "teamname") this.saveTeam();
+      else if (e.target.dataset.new) this.addTask();
       else if (k === "viewname") this.confirmNaming();
       else if (k === "sub") this.addSub();
       else if (k === "labelq" && this.pop?.name === "labels") this.addLabel();
@@ -296,8 +303,22 @@ class FamilyTasksPanel extends HTMLElement {
   input(name) { return this.shadowRoot.querySelector(`[data-in="${name}"]`); }
   take(name) { const el = this.input(name); const v = el?.value.trim(); if (v) el.value = ""; return v; }
   name(id) { return this.people.find((p) => p.id === id)?.name || "?"; }
+  team(visibility) { return this.teams.find((t) => `team:${t.id}` === visibility); }
+  myTeams() { return this.teams.filter((t) => t.members.includes(this.me.id)).map((t) => `team:${t.id}`); }
+  // Name, Symbol und Erklärung einer Sichtbarkeit. Namen sind Eingaben: beim Einsetzen maskieren.
+  vis(visibility) {
+    if (visibility === "privat") return { icon: "lock", name: tr("Privat"), hint: tr("Nur wer es erstellt hat") };
+    if (visibility === "alle") return { icon: "home", name: tr("Alle"), hint: tr("Alle, die mitmachen") };
+    const team = this.team(visibility);
+    return { icon: "parents", name: team?.name ?? tr("Gelöschtes Team"), hint: team ? team.members.map((id) => this.name(id)).join(", ") : "" };
+  }
+  // Zur Wahl stehen privat, die eigenen Teams und alle; die bisherige Wahl bleibt sichtbar.
+  visChoices(current) {
+    const all = ["privat", ...this.myTeams(), "alle"];
+    return all.includes(current) ? all : [...all, current];
+  }
   // Nur zur Anzeige; der Server prüft Zuständige selbst.
-  maySee(t, p) { return t.created_by === p.id || t.visibility === "familie" || (t.visibility === "eltern" && p.parent); }
+  maySee(t, p) { return t.created_by === p.id || t.visibility === "alle" || !!this.team(t.visibility)?.members.includes(p.id); }
 
   toast(text, undo) {
     const el = this.shadowRoot?.getElementById("toast");
@@ -506,6 +527,7 @@ class FamilyTasksPanel extends HTMLElement {
   }
 
   async _click(e) {
+    if (this.settings && e.target.closest("#dialog")) return this.clickSettings(e);
     const link = e.target.closest("a");
     if (link) {
       // Die Nummer im Kopf ist ein echter Link (neuer Tab, «Link kopieren»); ein Klick bleibt hier.
@@ -590,6 +612,7 @@ class FamilyTasksPanel extends HTMLElement {
       case "mcol": this.mcol = val; return this.render();
       case "more": this.limit += 100; return this.render();
       case "alldone": this.allDone = true; return this.render();
+      case "settings": return this.openSettings();
       case "create": return this.openCreate(val || "offen", el.dataset.lane);
       case "closecreate": return this.closeCreate();
       case "add": return this.addTask();
@@ -646,6 +669,7 @@ class FamilyTasksPanel extends HTMLElement {
 
   _change(e) {
     const el = e.target;
+    if (this.settings && el.dataset.set) return this.changeSettings(el);
     if (this.create && el.dataset.new) {
       this.create.touched = true;
       this.create[el.dataset.new] = el.type === "checkbox" ? el.checked : el.value;
@@ -704,16 +728,17 @@ class FamilyTasksPanel extends HTMLElement {
     const bars = ["#tabs .ds-tabs", ".toolbar", ".coltabs"].map((s) => [s, $(s)?.scrollLeft]);
 
     const list = this.denied
-      ? `<p class="empty">${tr("Dieses Konto gehört nicht zur Familie.")}</p>`
+      ? `<p class="empty">${tr("Dieses Konto macht bei «Aufgaben» nicht mit.")}</p>`
       : !this.me || (this.waiting() && !this._fresh) ? `<p class="empty">${tr("Lädt …")}</p>` : this.missing() ? this.missingHtml() : this.listHtml();
     // Nur ersetzen, wenn sich etwas Sichtbares ändert: Sonst blinken bei jeder Änderung die Bildlaufleisten.
     const ready = !this.denied && !!this.me && !this.waiting();
-    const parts = { list, tabs: ready ? this.tabsHtml() : "", tools: ready ? this.toolsHtml() : "", ai: ready ? this.aiHtml() : "" };
+    const parts = { list, tabs: ready ? this.tabsHtml() : "", tools: ready ? this.toolsHtml() : "", ai: ready ? this.aiHtml() : "", admin: this.adminHtml() };
     for (const [id, html] of Object.entries(parts)) if (html !== this._shown[id]) $(`#${id}`).innerHTML = this._shown[id] = html;
     $(".toolbar").hidden = !ready;
     const t = this.task();
     $("#detail").innerHTML = t && !this.denied ? this.detailHtml(t) : "";
-    $("#dialog").innerHTML = this.denied ? "" : this.create ? this.createHtml() : this.naming ? this.namingHtml() : "";
+    // Die Einstellungen gibt es auch für Administratoren, die selbst nicht mitmachen.
+    $("#dialog").innerHTML = this.settings ? this.settingsHtml() : this.denied ? "" : this.create ? this.createHtml() : this.naming ? this.namingHtml() : "";
     $("#popup").innerHTML = this.denied || !this.me ? "" : this.popHtml(t);
     this._filterRows(drafts.find(([n]) => n === "labelq" || n === "linkq")?.[1] || "");
 
@@ -735,6 +760,8 @@ class FamilyTasksPanel extends HTMLElement {
         if (pos != null && el.setSelectionRange) try { el.setSelectionRange(pos, pos); } catch (_) { /* andere Feldtypen */ }
       }
     }
+    // Im Dialog der Einstellungen bleibt der Fokus, sonst käme Esc nicht an.
+    if (this.settings && !this.shadowRoot.activeElement?.closest("#dialog")) $("#dialog .modal")?.focus({ preventScroll: true });
     // Erst nach dem Fokus: Er würde den Text sonst mit dem alten, leeren Feld überschreiben.
     const unsent = t && this.unsent[t.id], box = this.input("comment");
     if (unsent && box && !box.value) { box.value = unsent; delete this.unsent[t.id]; }
@@ -759,8 +786,7 @@ class FamilyTasksPanel extends HTMLElement {
     return button("pop", "ai", `${icon("eye")} <span>${tr(on ? "KI-Zugriff an" : "KI-Zugriff aus")}</span>`, `ds-btn-subtle ${on ? "ds-btn-selected" : ""}`, `data-key="ai" title="${tr(on ? "KI-Zugriff an" : "KI-Zugriff aus")}"`);
   }
 
-  avatar(id, cls = "") {
-    const name = this.name(id);
+  avatar(id, cls = "", name = this.name(id)) {
     const words = name.trim().split(/\s+/);
     const initials = words.length > 1 ? words[0][0] + words.at(-1)[0] : name.slice(0, 2);
     const hues = ["", "ds-avatar-teal", "ds-avatar-magenta", "ds-avatar-orange"];
@@ -777,7 +803,7 @@ class FamilyTasksPanel extends HTMLElement {
   }
 }
 
-Object.assign(FamilyTasksPanel.prototype, DetailMixin, DragMixin, LayoutMixin, ViewMixin);
+Object.assign(FamilyTasksPanel.prototype, DetailMixin, DragMixin, LayoutMixin, ViewMixin, SettingsMixin);
 // Nach einem Update lädt Home Assistant die neue Datei in den schon offenen Tab. Dort ist die alte
 // Oberfläche angemeldet und lässt sich nicht ersetzen: Darum lädt die Seite einmal neu.
 FamilyTasksPanel.version = ASSETS;

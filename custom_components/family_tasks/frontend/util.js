@@ -1,13 +1,10 @@
 // Kleine Helfer und die Texttabellen, die mehrere Teile der Oberfläche brauchen.
-import { tr, words, locale } from "./i18n.js?v=0.9.3";
-import { addDays } from "./model.js?v=0.9.3";
+import { tr, words, locale } from "./i18n.js?v=0.10.0";
+import { addDays } from "./model.js?v=0.10.0";
 
 export const COLS = words({ offen: "Zu erledigen", laufend: "In Arbeit", wartet: "Wartet", fertig: "Erledigt" });
 export const TYPE_NAMES = words({ task: "Task", idea: "Idea" });
 export const PRIO = words(["Keine", "Niedrig", "Mittel", "Hoch"]);
-export const VIS = words({ privat: "Privat", eltern: "Eltern", familie: "Familie" });
-export const VIS_ICON = { privat: "lock", eltern: "parents", familie: "home" };
-export const VIS_HINT = words({ privat: "Nur wer sie erstellt hat", eltern: "Die Eltern-Konten", familie: "Alle in der Familie" });
 export const LOZ = { offen: "", laufend: "ds-lozenge-progress", wartet: "ds-lozenge-wait", fertig: "ds-lozenge-done" };
 
 const HUES = ["blue", "teal", "green", "lime", "yellow", "orange", "red", "magenta", "purple"];
@@ -31,6 +28,7 @@ const PATHS = {
   repeat: '<path d="M3 8V6.500a2 2 0 0 1 2-2h8M11 2.500l2 2-2 2M13 8v1.500a2 2 0 0 1-2 2H3M5 13.500l-2-2 2-2"/>',
   bell: '<path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.500H3zM6.500 14h3"/>',
   text: '<path d="M3 4h10M3 8h10M3 12h6"/>',
+  gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.400 3.400l1.400 1.400M11.200 11.200l1.400 1.400M12.600 3.400l-1.400 1.400M4.800 11.200l-1.400 1.400"/>',
   lock: '<path d="M4 7h8v7H4zM5.500 7V5a2.500 2.500 0 0 1 5 0v2"/>',
   parents: '<circle cx="6" cy="5.500" r="2.300"/><path d="M1.800 13c.5-2.600 2.200-3.600 4.200-3.600s3.700 1 4.200 3.600M10.500 3.500a2.200 2.200 0 0 1 0 4.200M12 9.800c1.300.500 2 1.600 2.300 3.200"/>',
   home: '<path d="M2.500 7.500 8 2.500l5.500 5M4 6.500v7h8v-7"/>',
