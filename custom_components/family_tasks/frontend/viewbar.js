@@ -153,13 +153,14 @@ export const ViewMixin = {
   },
 
   // ---------- Ansichten anlegen, umbenennen, speichern, löschen ----------
-  // Die Ansicht, deren Menü offen ist; sonst die angezeigte.
+  // Die Ansicht, deren Menü offen ist. Ohne Ersatz: Wurde sie anderswo gelöscht, darf keine andere dran sein.
   menuView() {
-    return this.views().find((v) => v.id === this.pop?.view) || this.currentView();
+    return this.views().find((v) => v.id === this.pop?.view);
   },
   openNaming(mode) {
-    const view = this.menuView();
+    const view = mode === "rename" ? this.menuView() : this.currentView();
     this.pop = null;
+    if (!view) return this.render();
     this.naming = { mode, id: view.id, layout: "board", name: mode === "rename" ? view.name : "" };
     this.render();
     this.input("viewname")?.focus();
@@ -214,8 +215,9 @@ export const ViewMixin = {
 
   async moveView(step) {
     const ids = this.views().map((v) => v.id);
-    const at = ids.indexOf(this.menuView().id);
+    const at = ids.indexOf(this.menuView()?.id);
     this.pop = null;
+    if (at < 0) return this.render();
     [ids[at], ids[at + step]] = [ids[at + step], ids[at]];
     const before = this.viewState.order;
     this.viewState.order = ids;
@@ -226,12 +228,15 @@ export const ViewMixin = {
   },
 
   async deleteView() {
-    const id = this.menuView().id;
+    const id = this.menuView()?.id;
     this.pop = null;
+    if (!id) return this.render();
+    // Vor der Antwort merken: Der neue Stand kann schon vorher da sein.
+    const shown = this.currentView().id === id;
     if (!(await this.send("view/delete", { view_id: id }))) return;
     this.viewState.own = this.viewState.own.filter((v) => v.id !== id);
     if (BUILTINS.some(([builtin]) => builtin === id) && !this.viewState.hidden?.includes(id)) this.viewState.hidden = [...(this.viewState.hidden || []), id];
-    if (this.view === id) return this.showView("board");
+    if (shown) return this.showView("board");
     this.render();
   },
 

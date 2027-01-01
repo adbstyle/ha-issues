@@ -146,6 +146,7 @@ class FamilyTasksPanel extends HTMLElement {
     this.teams = msg.teams || [];
     const had = this.views().some((v) => v.id === this.view);
     this.viewState = msg.views || { own: [], defaults: {} };
+    if (this.pop?.name === "viewmenu" && !this.menuView()) this.pop = null;
     // Anderswo gelöscht: zurück zum Board, ohne deren Filter.
     if (had && !this.views().some((v) => v.id === this.view)) { this.view = "board"; this.changedFilter = null; }
     this.base = msg.url || null;
