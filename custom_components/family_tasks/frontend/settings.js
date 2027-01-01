@@ -1,7 +1,7 @@
 // Einstellungen für Administratoren: wer mitmacht und welche Teams es gibt.
-import { tr } from "./i18n.js?v=0.10.0";
-import { esc, icon, button } from "./util.js?v=0.10.0";
-import { toggled } from "./model.js?v=0.10.0";
+import { tr } from "./i18n.js?v=0.10.1";
+import { esc, icon, button } from "./util.js?v=0.10.1";
+import { toggled } from "./model.js?v=0.10.1";
 
 export const SettingsMixin = {
   adminHtml() {

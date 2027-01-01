@@ -3,17 +3,17 @@
  * Zeigt nur, was der Server für das angemeldete Konto liefert; Rechte prüft
  * ausschliesslich der Server.
  */
-import { tr, setLanguage } from "./i18n.js?v=0.10.0";
-import { PATH, addDays, key, dropChanges, toggled } from "./model.js?v=0.10.0";
-import { esc, icon, button } from "./util.js?v=0.10.0";
-import { DetailMixin, aliases } from "./detail.js?v=0.10.0";
-import { DragMixin } from "./drag.js?v=0.10.0";
-import { LayoutMixin } from "./layouts.js?v=0.10.0";
-import { ViewMixin } from "./viewbar.js?v=0.10.0";
-import { SettingsMixin } from "./settings.js?v=0.10.0";
+import { tr, setLanguage } from "./i18n.js?v=0.10.1";
+import { PATH, addDays, key, dropChanges, toggled } from "./model.js?v=0.10.1";
+import { esc, icon, button } from "./util.js?v=0.10.1";
+import { DetailMixin, aliases } from "./detail.js?v=0.10.1";
+import { DragMixin } from "./drag.js?v=0.10.1";
+import { LayoutMixin } from "./layouts.js?v=0.10.1";
+import { ViewMixin } from "./viewbar.js?v=0.10.1";
+import { SettingsMixin } from "./settings.js?v=0.10.1";
 
 const STATIC = "/family_tasks_static";
-const ASSETS = "0.10.0";
+const ASSETS = "0.10.1";
 // Jede Aufgabe hat eine eigene Adresse: /family-tasks/I-12.
 const BASE = "/family-tasks";
 const taskPath = (t) => `${BASE}/${key(t)}`;
@@ -146,6 +146,7 @@ class FamilyTasksPanel extends HTMLElement {
     this.teams = msg.teams || [];
     const had = this.views().some((v) => v.id === this.view);
     this.viewState = msg.views || { own: [], defaults: {} };
+    if (this.pop?.name === "viewmenu" && !this.menuView()) this.pop = null;
     // Anderswo gelöscht: zurück zum Board, ohne deren Filter.
     if (had && !this.views().some((v) => v.id === this.view)) { this.view = "board"; this.changedFilter = null; }
     this.base = msg.url || null;
@@ -554,11 +555,12 @@ class FamilyTasksPanel extends HTMLElement {
     if (active && (active.type === "date" || active.type === "time")) active.blur();
     switch (act) {
       case "pop": {
-        if (this.pop?.name === val) { this.pop = null; return this.render(); }
+        const view = el.dataset.view;
+        if (this.pop?.name === val && this.pop.view === view) { this.pop = null; return this.render(); }
         this.ui.linkKind = this.ui.linkKind || "blockiert";
         const r = el.getBoundingClientRect();
         const width = val === "filter" ? 496 : 312;
-        this.pop = { name: val, x: Math.max(8, Math.min(r.left, window.innerWidth - width)), y: Math.max(8, Math.min(r.bottom + 6, window.innerHeight - 380)) };
+        this.pop = { name: val, view, x: Math.max(8, Math.min(r.left, window.innerWidth - width)), y: Math.max(8, Math.min(r.bottom + 6, window.innerHeight - 380)) };
         return this.render();
       }
       case "tocol": this.pop = null; this.drop(t.id, { col: val }); return this.render();
@@ -598,6 +600,7 @@ class FamilyTasksPanel extends HTMLElement {
       case "addview": return this.openNaming("new");
       case "rename": return this.openNaming("rename");
       case "delview": return this.deleteView();
+      case "moveview": return this.moveView(Number(val));
       case "closenaming": return this.closeNaming();
       case "confirmnaming": return this.confirmNaming();
       case "layout": this.naming.layout = val; return this.render();

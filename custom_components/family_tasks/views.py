@@ -35,6 +35,8 @@ FILTER = vol.Schema(
     }
 )
 NAME = vol.All(str, str.strip, vol.Length(min=1, max=50))
+# Reihenfolge der Reiter; was nicht darin steht, folgt hinten.
+ORDER = vol.All([vol.All(str, vol.Length(max=64))], vol.Length(max=MAX_VIEWS + len(BUILTIN)))
 
 
 def initial(ideas_name: str) -> dict[str, Any]:

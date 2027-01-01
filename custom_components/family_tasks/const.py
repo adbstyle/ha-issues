@@ -2,7 +2,7 @@
 
 DOMAIN = "family_tasks"
 NAME = "Family tasks"
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 
 # Die Einrichtung nennt die ersten Mitmachenden; «parents» gibt es nur in Installationen bis 0.9.
 CONF_MEMBERS = "members"

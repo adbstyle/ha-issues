@@ -45,7 +45,8 @@ export function dueBucket(t) {
 export function allViews(state, label) {
   const builtins = BUILTINS.filter(([id]) => !state?.hidden?.includes(id))
     .map(([id, name, layout]) => ({ id, name: state?.names?.[id] || label(name), layout, builtin: true }));
-  return [...builtins, ...(state?.own || [])];
+  const place = (v) => { const i = state?.order?.indexOf(v.id) ?? -1; return i < 0 ? Infinity : i; };
+  return [...builtins, ...(state?.own || [])].sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
 }
 
 /** Höchstens sechs Reiter; die offene Ansicht steht immer darunter. */

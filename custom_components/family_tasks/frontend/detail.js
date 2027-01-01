@@ -1,7 +1,7 @@
 // Die Aufgabe im Fenster, das Formular zum Erstellen und die Menüs dazu.
-import { tr, words, locale } from "./i18n.js?v=0.10.0";
-import { colOf, key, TYPES, isArchived } from "./model.js?v=0.10.0";
-import { COLS, TYPE_NAMES, PRIO, LOZ, esc, icon, typeIcon, prioIcon, lozenge, tag, button, menuRow, menuCheck, niceDate, dateChip } from "./util.js?v=0.10.0";
+import { tr, words, locale } from "./i18n.js?v=0.10.1";
+import { colOf, key, TYPES, isArchived } from "./model.js?v=0.10.1";
+import { COLS, TYPE_NAMES, PRIO, LOZ, esc, icon, typeIcon, prioIcon, lozenge, tag, button, menuRow, menuCheck, niceDate, dateChip } from "./util.js?v=0.10.1";
 
 // Schreibweisen, unter denen jemand mit «@» erwähnt wird; der Vorname genügt, wenn er
 // eindeutig ist. Dieselbe Regel wie `mentioned` in board.py, das allein entscheidet.
@@ -328,6 +328,6 @@ export const DetailMixin = {
         ? `<p class="pad">${tr("Wirklich endgültig löschen?")}</p><div class="chips pad">${button("reallydelete", "", tr("Ja, löschen"), "ds-btn-danger")}${button("cancel", "", tr("Abbrechen"))}</div>`
         : row("delete", "", false, `${icon("trash")} ${tr("Löschen")}`);
     }
-    return `<div class="pop ds-menu pop-${name}" role="dialog" aria-label="${title}" style="left:${x}px;top:${y}px"><div class="pophead"><b class="grow">${title}</b>${button("popclose", "", icon("close"), "ds-btn-subtle ds-btn-icon", `aria-label="${tr("Schliessen")}"`)}</div>${body}</div>`;
+    return `<div class="pop ds-menu pop-${name}" role="dialog" aria-label="${title}" style="left:${x}px;top:${y}px">${name === "viewmenu" ? "" : `<div class="pophead"><b class="grow">${title}</b>${button("popclose", "", icon("close"), "ds-btn-subtle ds-btn-icon", `aria-label="${tr("Schliessen")}"`)}</div>`}${body}</div>`;
   },
 };

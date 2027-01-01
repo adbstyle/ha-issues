@@ -110,3 +110,8 @@ test("Vorgegebene Reiter lassen sich umbenennen und entfernen", () => {
   const views = m.allViews({ own: [], hidden: ["plan", "archive"], names: { board: "Familie" } }, (n) => n);
   assert.deepEqual(views.map((v) => v.name), ["Familie", "Für dich", "Liste"]);
 });
+
+test("Reiter stehen in der gespeicherten Reihenfolge, Neues folgt hinten", () => {
+  const views = m.allViews({ own: [{ id: "x", name: "X" }], order: ["list", "weg", "board"] }, (n) => n);
+  assert.deepEqual(views.map((v) => v.id), ["list", "board", "mine", "plan", "archive", "x"]);
+});
