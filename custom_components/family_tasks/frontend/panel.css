@@ -285,3 +285,5 @@ textarea.ds-field[data-in=comment]{min-height:56px;resize:vertical}
 .form-body .checkrow{display:flex;align-items:center;gap:8px;min-height:32px}
 .teamrow{display:flex;align-items:center;gap:8px}
 .teamrow>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.pop .ds-separator{width:100%;margin:4px 0;border:0;border-top:1px solid var(--border)}
+.pop-viewmenu{padding-top:8px}

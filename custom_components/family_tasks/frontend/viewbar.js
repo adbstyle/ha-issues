@@ -106,10 +106,11 @@ export const ViewMixin = {
     if (name === "viewmenu") {
       const ids = this.views().map((v) => v.id);
       const at = ids.indexOf(this.pop.view);
-      return { title: tr("Ansicht bearbeiten"), body: menuRow("rename", "", false, tr("Umbenennen"))
-        + (at > 0 ? menuRow("moveview", "-1", false, tr("Reiter nach links schieben")) : "")
-        + (at < ids.length - 1 ? menuRow("moveview", "1", false, tr("Reiter nach rechts schieben")) : "")
-        + (FIXED.includes(this.pop.view) ? "" : menuRow("delview", "", false, `${icon("trash")} ${tr("Löschen")}`)) };
+      // Wie das Reitermenü in Jira: Umbenennen, Verschieben, Entfernen, durch Linien getrennt.
+      const move = (at > 0 ? menuRow("moveview", "-1", false, tr("Reiter nach links schieben")) : "")
+        + (at < ids.length - 1 ? menuRow("moveview", "1", false, tr("Reiter nach rechts schieben")) : "");
+      const remove = FIXED.includes(this.pop.view) ? "" : menuRow("delview", "", false, tr("Entfernen"));
+      return { title: tr("Ansicht bearbeiten"), body: [menuRow("rename", "", false, tr("Umbenennen")), move, remove].filter(Boolean).join('<hr class="ds-separator">') };
     }
     if (name === "people") {
       return {

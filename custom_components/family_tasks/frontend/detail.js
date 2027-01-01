@@ -328,6 +328,6 @@ export const DetailMixin = {
         ? `<p class="pad">${tr("Wirklich endgültig löschen?")}</p><div class="chips pad">${button("reallydelete", "", tr("Ja, löschen"), "ds-btn-danger")}${button("cancel", "", tr("Abbrechen"))}</div>`
         : row("delete", "", false, `${icon("trash")} ${tr("Löschen")}`);
     }
-    return `<div class="pop ds-menu pop-${name}" role="dialog" aria-label="${title}" style="left:${x}px;top:${y}px"><div class="pophead"><b class="grow">${title}</b>${button("popclose", "", icon("close"), "ds-btn-subtle ds-btn-icon", `aria-label="${tr("Schliessen")}"`)}</div>${body}</div>`;
+    return `<div class="pop ds-menu pop-${name}" role="dialog" aria-label="${title}" style="left:${x}px;top:${y}px">${name === "viewmenu" ? "" : `<div class="pophead"><b class="grow">${title}</b>${button("popclose", "", icon("close"), "ds-btn-subtle ds-btn-icon", `aria-label="${tr("Schliessen")}"`)}</div>`}${body}</div>`;
   },
 };
