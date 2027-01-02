@@ -71,6 +71,7 @@ small{font-size:12px;line-height:16px;color:var(--text-subtle)}
 /* Tabelle wie Jiras «List» */
 .table{display:flex;flex-direction:column;margin:0 24px 24px;border:1px solid var(--border);border-radius:var(--radius-large)}
 .table>*{flex:none}
+.table{container-type:inline-size}
 .thead,.trow{display:grid;grid-template-columns:minmax(0,1fr) 120px 170px 190px 150px;gap:12px;align-items:center;padding:4px 12px;border-bottom:1px solid var(--border)}
 .thead{min-height:32px;font-size:12px;font-weight:653;color:var(--text-subtle)}
 .trow{min-height:44px;cursor:pointer}
@@ -238,7 +239,9 @@ textarea.ds-field[data-in=comment]{min-height:56px;resize:vertical}
   aside{flex:none;order:-1}
   .mainpart{display:contents}
   .cols .title,.cols .mainpart>.chips{order:-2}
-  /* Schmaler als 1000px hat die Tabelle für vier Spalten keinen Platz. */
+}
+/* Richtet sich nach der Breite der Tabelle, nicht des Fensters: die HA-Seitenleiste nimmt Platz weg. */
+@container (max-width:899px){
   .thead{display:none}
   .trow{grid-template-columns:auto auto minmax(0,1fr);row-gap:4px;padding:8px}
   .issue{grid-column:1 / -1}
@@ -272,7 +275,8 @@ textarea.ds-field[data-in=comment]{min-height:56px;resize:vertical}
   #tools{flex:none;flex-wrap:nowrap}
   .table{margin:0 8px 24px}
   .trow .who .person>span:last-child,.trow .who .none{display:none}
-  .pop.pop-filter{width:auto}
+  .pop.pop-filter{width:auto;max-height:75vh}
+  .panes{height:min(288px,calc(75vh - 120px - env(safe-area-inset-bottom)))}
   .cats{flex-basis:128px}
 }
 

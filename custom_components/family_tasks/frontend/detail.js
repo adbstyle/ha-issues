@@ -318,8 +318,9 @@ export const DetailMixin = {
     } else if (name === "column") {
       // Übergänge wie in Jira: was passiert, Pfeil, Ziel.
       title = tr("Status ändern");
-      body = Object.keys(COLS).filter((k) => k !== colOf(t)).map((k) => row("tocol", k, false, `<span class="grow">${tr(k === "offen" ? "Zurücksetzen" : "Wechseln zu")}</span><i aria-hidden="true">→</i>${lozenge(k, true)}`)).join("");
+      body = Object.keys(COLS).filter((k) => k !== colOf(t)).map((k) => row("tocol", k, false, `<span class="grow">${tr(k === "offen" ? "Zurücksetzen" : "Wechseln zu")}</span><span aria-hidden="true">→</span>${lozenge(k, true)}`)).join("");
     } else if (name === "resolution") {
+      if (!t.completed) return ""; // inzwischen wieder geöffnet
       title = tr("Lösung ändern");
       body = RESOLUTION_KEYS.filter((k) => k !== resolutionOf(t)).map((k) => row("resolution", k, false, resolutionLozenge(k))).join("");
     } else if (name === "link") {
