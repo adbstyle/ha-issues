@@ -1,9 +1,12 @@
 // Kleine Helfer und die Texttabellen, die mehrere Teile der Oberfläche brauchen.
-import { tr, words, locale } from "./i18n.js?v=0.10.1";
-import { addDays } from "./model.js?v=0.10.1";
+import { tr, words, locale } from "./i18n.js?v=0.11.0";
+import { addDays } from "./model.js?v=0.11.0";
 
 export const COLS = words({ offen: "Zu erledigen", laufend: "In Arbeit", wartet: "Wartet", fertig: "Erledigt" });
 export const TYPE_NAMES = words({ task: "Task", idea: "Idea" });
+export const RESOLUTIONS = words({ done: "Erledigt", wontdo: "Wird nicht erledigt", duplicate: "Duplikat" });
+// [Status: Symbol], wie in Jira je Kategorie.
+export const STATUS_ICON = { offen: "sttodo", laufend: "stbusy", wartet: "stbusy", fertig: "stdone" };
 export const PRIO = words(["Keine", "Niedrig", "Mittel", "Hoch"]);
 export const LOZ = { offen: "", laufend: "ds-lozenge-progress", wartet: "ds-lozenge-wait", fertig: "ds-lozenge-done" };
 
@@ -23,6 +26,9 @@ const PATHS = {
   check: '<path d="M2.5 2.5h11v11h-11zM5 8l2.2 2.2L11 6"/>',
   square: '<path d="M2.5 2.5h11v11h-11z"/>',
   tick: '<path d="m3.5 8.5 3 3 6-7"/>',
+  sttodo: '<circle cx="8" cy="8" r="6" stroke-dasharray="3 2"/>',
+  stbusy: '<circle cx="8" cy="8" r="6"/><path d="M8 4.5a3.5 3.5 0 0 1 0 7z" fill="currentColor"/>',
+  stdone: '<circle cx="8" cy="8" r="6"/><path d="m5.5 8.2 1.8 1.8 3.2-3.7"/>',
   comment: '<path d="M2.5 3h11v8H8l-3.5 3v-3h-2z"/>',
   chat: '<path d="M2 3h8v6H6l-2.500 2V9H2zM12 6h2v6h-1.500v2L10 12H7.500"/>',
   repeat: '<path d="M3 8V6.500a2 2 0 0 1 2-2h8M11 2.500l2 2-2 2M13 8v1.500a2 2 0 0 1-2 2H3M5 13.500l-2-2 2-2"/>',
@@ -51,7 +57,8 @@ const PATHS = {
 export const icon = (n, cls = "") => `<svg class="i ${cls}" aria-hidden="true" viewBox="0 0 16 16">${PATHS[n]}</svg>`;
 export const typeIcon = (type) => `<span class="type type-${type}" role="img" aria-label="${TYPE_NAMES[type]}" title="${TYPE_NAMES[type]}">${icon(type)}</span>`;
 export const prioIcon = (p) => (p ? `<span class="prio p${p}" role="img" aria-label="${tr("Priorität")} ${PRIO[p]}" title="${tr("Priorität")} ${PRIO[p]}">${icon(["", "down", "equal", "up"][p])}</span>` : "");
-export const lozenge = (col) => `<span class="ds-lozenge ${LOZ[col]}">${COLS[col]}</span>`;
+export const lozenge = (col, withIcon) => `<span class="ds-lozenge ${LOZ[col]}">${withIcon ? icon(STATUS_ICON[col]) : ""}${COLS[col]}</span>`;
+export const resolutionLozenge = (key) => `<span class="ds-lozenge ds-lozenge-resolution">${icon("tick")}${RESOLUTIONS[key]}</span>`;
 export const tag = (x) => `<span class="ds-tag ds-tag-${tagHue(x)}">${esc(x)}</span>`;
 export const button = (act, val, html, cls = "", extra = "") => `<button type="button" class="ds-btn ${cls}" data-act="${act}" data-val="${esc(val)}" ${extra}>${html}</button>`;
 // Zeile in einem Menü, rechts mit Haken, wenn gewählt.

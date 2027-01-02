@@ -16,6 +16,8 @@
 .ds-lozenge-progress{background:var(--background-information-subtler);color:var(--text-information-bolder)}
 .ds-lozenge-wait{background:var(--background-warning-subtler);color:var(--text-warning-bolder)}
 .ds-lozenge-done{background:var(--background-success-subtler);color:var(--text-success-bolder)}
+.ds-lozenge-resolution{background:transparent;color:var(--text-success-bolder);box-shadow:inset 0 0 0 1px var(--border-success)}
+.ds-lozenge .i{width:12px;height:12px;margin-right:4px;vertical-align:-2px}
 .ds-tag{display:inline-flex;align-items:center;height:20px;padding:0 4px;border:1px solid var(--border);border-radius:var(--radius-small);font:400 12px/16px var(--font-sans);white-space:nowrap}
 .ds-tag-blue{border-color:var(--border-accent-blue)}.ds-tag-teal{border-color:var(--border-accent-teal)}.ds-tag-green{border-color:var(--border-accent-green)}.ds-tag-lime{border-color:var(--border-accent-lime)}.ds-tag-yellow{border-color:var(--border-accent-yellow)}.ds-tag-orange{border-color:var(--border-accent-orange)}.ds-tag-red{border-color:var(--border-accent-red)}.ds-tag-magenta{border-color:var(--border-accent-magenta)}.ds-tag-purple{border-color:var(--border-accent-purple)}
 .ds-badge{display:inline-block;min-width:24px;padding:0 6px;border-radius:var(--radius-full);background:var(--background-neutral);font:400 12px/16px var(--font-sans);text-align:center}

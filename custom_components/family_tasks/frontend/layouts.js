@@ -1,8 +1,8 @@
 // Die Darstellungen einer Ansicht: Board mit Swimlanes und Tabelle, beide gruppierbar.
-import { tr, words } from "./i18n.js?v=0.10.1";
-import { COL_KEYS, key, colOf, scope, matches, groupItems, byUrgency, byDone, byNumber } from "./model.js?v=0.10.1";
-import { COLS, TYPE_NAMES, esc, icon, typeIcon, prioIcon, lozenge, tag, button, dateChip, nextChip } from "./util.js?v=0.10.1";
-import { repeatText, remindText } from "./detail.js?v=0.10.1";
+import { tr, words } from "./i18n.js?v=0.11.0";
+import { COL_KEYS, key, colOf, resolutionOf, scope, matches, groupItems, byUrgency, byDone, byNumber } from "./model.js?v=0.11.0";
+import { COLS, TYPE_NAMES, esc, icon, typeIcon, prioIcon, lozenge, resolutionLozenge, tag, button, dateChip, nextChip } from "./util.js?v=0.11.0";
+import { repeatText, remindText } from "./detail.js?v=0.11.0";
 
 export const DUE_NAMES = words({ late: "Überfällig", week: "Nächste 7 Tage", month: "Nächste 30 Tage", later: "Später", none: "Ohne Termin", done: "Erledigt" });
 
@@ -75,6 +75,7 @@ export const LayoutMixin = {
       ${t.tags.length ? `<div class="chips">${t.tags.map(tag).join("")}</div>` : ""}
       <div class="t">${esc(t.title)}</div>
       ${dates ? `<div class="chips">${dates}</div>` : ""}
+      ${t.completed && resolutionOf(t) !== "done" ? `<div class="chips">${resolutionLozenge(resolutionOf(t))}</div>` : ""}
       <div class="ds-card-foot">
         <button type="button" class="done-toggle" data-act="toggle" data-id="${t.id}" aria-label="${tr(t.completed ? "Wieder öffnen" : "Erledigen")}" title="${tr(t.completed ? "Wieder öffnen" : "Erledigen")}">${icon(t.completed ? "check" : "square")}</button>
         ${typeIcon(t.type)}<span class="key">${key(t)}</span>${info}<span class="who">${t.assignees.map((id) => this.avatar(id)).join("")}</span></div></div>`;
@@ -87,6 +88,7 @@ export const LayoutMixin = {
     return `<div class="trow ${t.completed ? "done" : ""}" tabindex="0" data-act="open" data-id="${t.id}">
       <span class="issue">${typeIcon(t.type)}<a class="key keylink" href="${esc(this.url(t))}" tabindex="-1">${key(t)}</a><span class="t">${esc(t.title)}</span></span>
       <span class="status">${lozenge(colOf(t))}</span>
+      <span class="resolution">${t.completed ? resolutionLozenge(resolutionOf(t)) : ""}</span>
       <span class="who">${who}</span>
       <span class="when">${nextChip(t)}</span></div>`;
   },
@@ -102,7 +104,7 @@ export const LayoutMixin = {
       cut ||= !folded && shown.length < g.items.length;
       return `${by === "none" ? "" : this.groupHead(by, g)}${shown.map((t) => this.rowHtml(t)).join("")}`;
     }).join("");
-    return `<div class="table"><div class="thead"><span>Issue</span><span>${tr("Status")}</span><span>${tr("Zuständig")}</span><span>${tr("Frist")}</span></div>
+    return `<div class="table"><div class="thead"><span>Issue</span><span>${tr("Status")}</span><span>${tr("Lösung")}</span><span>${tr("Zuständig")}</span><span>${tr("Frist")}</span></div>
       ${rows}${cut ? button("more", "", tr("Mehr anzeigen"), "ds-btn-subtle") : ""}</div>`;
   },
 };

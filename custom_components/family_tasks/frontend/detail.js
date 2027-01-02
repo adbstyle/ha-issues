@@ -1,7 +1,7 @@
 // Die Aufgabe im Fenster, das Formular zum Erstellen und die Menüs dazu.
-import { tr, words, locale } from "./i18n.js?v=0.10.1";
-import { colOf, key, TYPES, isArchived } from "./model.js?v=0.10.1";
-import { COLS, TYPE_NAMES, PRIO, LOZ, esc, icon, typeIcon, prioIcon, lozenge, tag, button, menuRow, menuCheck, niceDate, dateChip } from "./util.js?v=0.10.1";
+import { tr, words, locale } from "./i18n.js?v=0.11.0";
+import { colOf, key, TYPES, isArchived, RESOLUTION_KEYS, resolutionOf } from "./model.js?v=0.11.0";
+import { COLS, TYPE_NAMES, PRIO, LOZ, esc, icon, typeIcon, prioIcon, lozenge, tag, button, menuRow, menuCheck, niceDate, dateChip, RESOLUTIONS, STATUS_ICON, resolutionLozenge } from "./util.js?v=0.11.0";
 
 // Schreibweisen, unter denen jemand mit «@» erwähnt wird; der Vorname genügt, wenn er
 // eindeutig ist. Dieselbe Regel wie `mentioned` in board.py, das allein entscheidet.
@@ -47,7 +47,7 @@ const LINK = words({ blockiert: "blockiert", blockiert_von: "wird blockiert von"
 const QUICK = words(["Angefragt", "Warte auf Antwort", "Erledigt, danke"]);
 const FIELD = words({
   title: "Titel", type: "Typ", due_date: "Fälligkeit", due_time: "Uhrzeit", follow_up: "Nachfassen", waiting_for: "Wartet auf",
-  priority: "Priorität", status: "Spalte", tags: "Tags", assignees: "Zuständige", visibility: "Sichtbarkeit", notes: "Notiz", repeat: "Wiederholung", remind: "Erinnerung", channels: "Kanäle",
+  priority: "Priorität", status: "Spalte", resolution: "Lösung", tags: "Tags", assignees: "Zuständige", visibility: "Sichtbarkeit", notes: "Notiz", repeat: "Wiederholung", remind: "Erinnerung", channels: "Kanäle",
 });
 const ACTION = words({
   created: "Erstellt", completed: "Erledigt", reopened: "Wieder geöffnet", subtask_added: "Unteraufgabe hinzugefügt",
@@ -194,7 +194,8 @@ export const DetailMixin = {
         ${checklist}${linked}${activity}
       </div>
       <aside>
-        <div class="chips">${button("pop", "column", `${COLS[col]} ${icon("chev")}`, `status ${LOZ[col]}`)}
+        <div class="chips">${button("pop", "column", `${icon(STATUS_ICON[col])}${COLS[col]} ${icon("chev")}`, `status ${LOZ[col]}`, `aria-label="${tr("Status ändern")}: ${COLS[col]}"`)}
+          ${t.completed ? button("pop", "resolution", `${icon("tick")}${RESOLUTIONS[resolutionOf(t)]} ${icon("chev")}`, "resolution", `aria-label="${tr("Lösung ändern")}: ${RESOLUTIONS[resolutionOf(t)]}" title="${tr("Lösung")}"`) : ""}
           ${button("toggle", "", `${icon("tick")} ${tr(t.completed ? "Wieder öffnen" : "Erledigen")}`, "", `data-id="${t.id}"`)}</div>
         <div class="panel"><h2>${tr("Details")}</h2>
           ${field(tr("Zuständig"), "members", t.assignees.map((id) => `<span class="person">${this.avatar(id)}${esc(this.name(id))}</span>`).join(""))}
@@ -223,6 +224,7 @@ export const DetailMixin = {
       if (field === "remind") return remindText(v);
       if (field === "status") return COLS[v];
       if (field === "type") return TYPE_NAMES[v];
+      if (field === "resolution") return RESOLUTIONS[v];
       if (field === "due_date" || field === "follow_up") return niceDate(v);
       return Array.isArray(v) ? v.join(", ") : v;
     };
@@ -230,7 +232,8 @@ export const DetailMixin = {
     if (h.action === "created") return tr("hat dieses Issue erstellt");
     if (h.action === "handed_over") return `· ${tr("Übergeben an {name}", { name: this.name(h.to) })}`;
     if (h.action.startsWith("subtask")) return `· ${ACTION[h.action]}: ${h.to ?? h.from}`;
-    return `· ${ACTION[h.action]}`;
+    // Beim Erledigen steht die Lösung nur dabei, wenn sie vom Üblichen abweicht.
+    return `· ${ACTION[h.action]}${h.action === "completed" && h.to && h.to !== "done" ? `: ${RESOLUTIONS[h.to]}` : ""}`;
   },
 
   createHtml() {
@@ -313,8 +316,13 @@ export const DetailMixin = {
         ? this.visChoices(t.visibility).map((k) => { const v = this.vis(k); return row("vis", k, t.visibility === k, `${icon(v.icon)}<span>${esc(v.name)}<small>${esc(v.hint)}</small></span>`); }).join("")
         : `<p class="pad"><small>${esc(tr("Die Sichtbarkeit ändert nur {name}.", { name: this.name(t.created_by) }))}</small></p>`;
     } else if (name === "column") {
-      title = tr("Verschieben nach");
-      body = Object.keys(COLS).map((k) => row("tocol", k, colOf(t) === k, lozenge(k))).join("");
+      // Übergänge wie in Jira: was passiert, Pfeil, Ziel.
+      title = tr("Status ändern");
+      body = Object.keys(COLS).filter((k) => k !== colOf(t)).map((k) => row("tocol", k, false, `<span class="grow">${tr(k === "offen" ? "Zurücksetzen" : "Wechseln zu")}</span><span aria-hidden="true">→</span>${lozenge(k, true)}`)).join("");
+    } else if (name === "resolution") {
+      if (!t.completed) return ""; // inzwischen wieder geöffnet
+      title = tr("Lösung ändern");
+      body = RESOLUTION_KEYS.filter((k) => k !== resolutionOf(t)).map((k) => row("resolution", k, false, resolutionLozenge(k))).join("");
     } else if (name === "link") {
       title = tr("Verknüpfen");
       const linked = new Set(this.linksOf(t).map((l) => l.id));

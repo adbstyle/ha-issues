@@ -2,7 +2,7 @@
 
 DOMAIN = "family_tasks"
 NAME = "Family tasks"
-VERSION = "0.10.1"
+VERSION = "0.11.0"
 
 # Die Einrichtung nennt die ersten Mitmachenden; «parents» gibt es nur in Installationen bis 0.9.
 CONF_MEMBERS = "members"
@@ -16,6 +16,9 @@ VISIBILITY_PATTERN = r"privat|alle|team:[0-9a-z]+"
 
 # Spalten des Boards; «Erledigt» ist `completed`.
 STATUSES = ("offen", "laufend", "wartet")
+
+# Lösung eines erledigten Issues (Jira «Resolution»); offene haben keine.
+RESOLUTIONS = ("done", "wontdo", "duplicate")
 
 # Issue-Typen.
 TYPES = ("task", "idea")

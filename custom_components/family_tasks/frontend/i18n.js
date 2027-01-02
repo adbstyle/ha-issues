@@ -267,6 +267,14 @@ const EN = {
   "Speichere zuerst die Mitmachenden und wähle, wer die Issues ausgetragener Personen übernimmt": "First save the members and choose who takes over the issues of removed people",
   "Die Nachfolge sieht damit auch Issues von Teams, in denen sie nicht ist.": "The successor then also sees issues of teams they are not in.",
   "Administrator": "Administrator",
+  "Lösung": "Resolution",
+  "Lösung ändern": "Change resolution",
+  "Wird nicht erledigt": "Won't do",
+  "Duplikat": "Duplicate",
+  "Ungelöst": "Unresolved",
+  "Status ändern": "Change status",
+  "Wechseln zu": "Move to",
+  "Nur Erledigtes hat eine Lösung": "Only completed issues have a resolution",
 };
 
 let language = "de";
