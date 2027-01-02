@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.family_tasks.board import Board, Denied, Invalid, NotFound, mentioned, next_due
 from custom_components.family_tasks.reminders import async_send_reminders
+from custom_components.family_tasks.views import FILTER
 
 DOMAIN = "family_tasks"
 SECRET = "Geheimnis-Drache"
@@ -1140,3 +1141,43 @@ async def test_import_rights_and_old_names(board, users, hass):
     assert {t["title"]: t["visibility"] for t in board.tasks(users["merlin"])} == {
         "a": "alle", "b": team(board), "c": "privat",
     }
+
+
+# ---------- Lösung ----------
+async def test_resolution_comes_and_goes_with_completion(board, users):
+    uid = users["merlin"]
+    task = await board.add(uid, {"title": "Anrufen"})
+    assert task["resolution"] is None
+    with pytest.raises(Invalid):
+        await board.update(uid, task["id"], {"resolution": "wontdo"})
+    with pytest.raises(Invalid):
+        await board.add(uid, {"title": "Offen", "resolution": "done"})
+    done = await board.update(uid, task["id"], {"completed": True})
+    assert done["resolution"] == "done"
+    changed = await board.update(uid, task["id"], {"resolution": "wontdo"})
+    assert changed["resolution"] == "wontdo" and changed["history"][-1]["field"] == "resolution"
+    # Nochmals «erledigt» ändert die Lösung nicht.
+    assert (await board.update(uid, task["id"], {"completed": True}))["resolution"] == "wontdo"
+    reopened = await board.update(uid, task["id"], {"completed": False})
+    assert reopened["resolution"] is None and reopened["history"][-1]["action"] == "reopened"
+    direct = await board.update(uid, task["id"], {"completed": True, "resolution": "duplicate"})
+    assert direct["history"][-1]["action"] == "completed" and direct["history"][-1]["to"] == "duplicate"
+
+
+async def test_completed_tasks_get_a_resolution_with_backup(hass, users, entry, hass_storage):
+    def old(key, completed):
+        return {"id": key, "number": 1 if key == "a" else 2, "type": "task", "title": key, "visibility": "alle",
+                "created_by": users["merlin"].id, "created_at": "2026-01-01", "completed": completed,
+                "assignees": [], "subtasks": [], "history": [], "tags": []}
+
+    data = {"tasks": {"a": old("a", True), "b": old("b", False)}, "next_number": 3,
+            "settings": {"members": [users["merlin"].id], "teams": []}}
+    hass_storage[DOMAIN] = {"version": 1, "key": DOMAIN, "data": data}
+    board = Board(hass, [users["merlin"].id], [])
+    await board.async_load()
+    assert {t["title"]: t["resolution"] for t in board.tasks(users["merlin"])} == {"a": "done", "b": None}
+    assert "resolution" not in hass_storage[f"{DOMAIN}.backup_pre_resolution"]["data"]["tasks"]["a"]
+
+
+async def test_views_can_filter_by_resolution():
+    assert FILTER({"resolution": ["none", "wontdo"]}) == {"resolution": ["none", "wontdo"]}

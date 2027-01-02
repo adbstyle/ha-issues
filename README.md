@@ -12,7 +12,8 @@ language. Some error messages returned to AI tools are German.
 - Two issue types: task and idea
 - Built-in views: board (to do, in progress, waiting, done; drag with mouse or finger), «for you» (preset to your own issues, grouped by due date), schedule, list, archive (preset filter: completed more than 14 days ago)
 - Your own views (board or list), each with its saved default filter and grouping. Built-in views can be renamed; all but board and list can be removed, and added back with «+». Tabs can be moved left and right. Views and filters are per person
-- Filter by assignee, type, status, label, visibility and date; group by assignee, type, status or date
+- Status and resolution are separate, as in Jira: completed issues are «done», «won't do» or «duplicate»
+- Filter by assignee, type, status, resolution, label, visibility and date; group by assignee, type, status or date
 - Every issue has a fixed number (`I-12`) and its own address (`/family-tasks/I-12`); old `AUF-12` links still work
 - «Copy link» uses the address that also works on the go: your external URL if you set one, otherwise your own Home Assistant Cloud (Nabu Casa) address, otherwise the one you have open
 - Links between issues («blocks», «relates to»), shown only to people who can see both
@@ -58,6 +59,9 @@ While the repository is not yet listed in the Home Assistant Marketplace (HACS):
    Or copy `custom_components/family_tasks` to `/config/custom_components/`.
 2. Restart Home Assistant.
 3. Under «Devices & services», add «Family tasks» and choose who takes part.
+
+**Upgrading to 0.11:** completed issues get the resolution «done». The previous data is kept once in
+`.storage/family_tasks.backup_pre_resolution`.
 
 **Upgrading to 0.10:** nobody sees more or less than before. «Family» becomes «Everyone», the parent
 accounts become the team «Parents» (German systems: «Eltern»). Parents can no longer delete issues of

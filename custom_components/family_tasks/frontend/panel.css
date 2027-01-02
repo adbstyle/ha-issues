@@ -71,7 +71,7 @@ small{font-size:12px;line-height:16px;color:var(--text-subtle)}
 /* Tabelle wie Jiras «List» */
 .table{display:flex;flex-direction:column;margin:0 24px 24px;border:1px solid var(--border);border-radius:var(--radius-large)}
 .table>*{flex:none}
-.thead,.trow{display:grid;grid-template-columns:minmax(0,1fr) 130px 220px 160px;gap:12px;align-items:center;padding:4px 12px;border-bottom:1px solid var(--border)}
+.thead,.trow{display:grid;grid-template-columns:minmax(0,1fr) 120px 170px 190px 150px;gap:12px;align-items:center;padding:4px 12px;border-bottom:1px solid var(--border)}
 .thead{min-height:32px;font-size:12px;font-weight:653;color:var(--text-subtle)}
 .trow{min-height:44px;cursor:pointer}
 .trow:last-child{border-bottom:0}
@@ -82,8 +82,8 @@ small{font-size:12px;line-height:16px;color:var(--text-subtle)}
 .trow .person{margin:0}
 .trow .none{color:var(--text-subtle)}
 /* Filter: links die Felder, rechts die Werte */
-.pop.pop-filter{width:480px}
-.panes{display:flex;height:240px}
+.pop.pop-filter{width:480px;max-height:min(420px,80vh)}
+.panes{display:flex;flex:none;height:min(288px,calc(80vh - 112px))}
 .cats{flex:0 0 160px;overflow-y:auto;border-right:1px solid var(--border)}
 .options{flex:1;min-width:0;overflow-y:auto}
 .cats .ds-menuitem{justify-content:space-between}
@@ -187,6 +187,7 @@ textarea.ds-field[data-in=comment]{min-height:56px;resize:vertical}
 .ds-btn.status.ds-lozenge-done{background:var(--background-success-subtler);color:var(--text-success-bolder);border-color:transparent}
 .ds-btn.status{background:var(--background-accent-gray-subtler);border-color:transparent}
 .ds-btn.status{font-size:14px;font-weight:500;line-height:20px}
+.ds-btn.resolution{border-color:var(--border-success);color:var(--text-success-bolder)}
 .panel{display:flex;flex-direction:column;gap:2px;border:1px solid var(--border);border-radius:var(--radius-large);padding:12px 16px}
 .panel h2{padding-bottom:8px}
 .field{display:flex;gap:8px;align-items:flex-start}
@@ -242,6 +243,8 @@ textarea.ds-field[data-in=comment]{min-height:56px;resize:vertical}
   .trow{grid-template-columns:auto auto minmax(0,1fr);row-gap:4px;padding:8px}
   .issue{grid-column:1 / -1}
   .trow .status{grid-column:1;grid-row:2}
+  .trow .resolution{grid-column:1/-1;grid-row:3}
+  .trow .resolution:empty{display:none}
   .trow .who{grid-column:3;grid-row:2;justify-self:end}
   .trow .when{grid-column:2;grid-row:2}
 }

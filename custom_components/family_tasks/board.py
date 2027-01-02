@@ -23,7 +23,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import views
-from .const import DOMAIN, EVERYONE, IDEA_TAGS, PRIVATE, STATUSES, TEAM, TYPES, VISIBILITY_PATTERN
+from .const import DOMAIN, EVERYONE, IDEA_TAGS, PRIVATE, RESOLUTIONS, STATUSES, TEAM, TYPES, VISIBILITY_PATTERN
 from .i18n import pick
 
 STORAGE_VERSION = 1
@@ -132,6 +132,7 @@ FIELDS = vol.Schema(
         "assignees": vol.All([str], vol.Length(max=10)),
         "visibility": vol.All(str, vol.Match(rf"^(?:{VISIBILITY_PATTERN})$")),
         "completed": bool,
+        "resolution": vol.In(RESOLUTIONS),
         "status": vol.In(STATUSES),
         "repeat": _repeat,
         "remind": _remind,
@@ -151,6 +152,7 @@ DEFAULTS: dict[str, Any] = {
     "channels": [],
     "assignees": [],
     "completed": False,
+    "resolution": None,
     "status": "offen",
     "repeat": None,
     "remind": None,
@@ -207,6 +209,13 @@ def typed(fields: dict[str, Any]) -> dict[str, Any]:
     return fields if len(rest) == len(tags) else {**fields, "type": "idea", "tags": rest}
 
 
+def _resolution(fields: dict[str, Any], completed: bool) -> str | None:
+    """Erledigtes hat eine Lösung, ohne Angabe «done»; Offenes hat keine."""
+    if "resolution" in fields and not completed:
+        raise Invalid("Nur Erledigtes hat eine Lösung")
+    return fields.get("resolution", "done") if completed else None
+
+
 def _validate(changes: dict[str, Any]) -> dict[str, Any]:
     try:
         return FIELDS(changes)
@@ -252,6 +261,8 @@ class Board:
         # Vor jeder Umstellung den alten Stand einmal unverändert ablegen.
         if any("type" not in t for t in stored_tasks.values()):
             await self._async_keep(data, "backup_pre_types")
+        if any("resolution" not in t for t in stored_tasks.values()):
+            await self._async_keep(data, "backup_pre_resolution")
         if stored_tasks and "settings" not in data:
             await self._async_keep(data, "backup_pre_teams")
 
@@ -274,6 +285,10 @@ class Board:
             tags = typed({"tags": task.get("tags", [])})
             task.update({"type": "task", **tags})
 
+        unresolved = [t for t in self._tasks.values() if "resolution" not in t]
+        for task in unresolved:
+            task["resolution"] = "done" if task["completed"] else None
+
         self._views = dict(data.get("views", {}))
         upgraded = "settings" not in data
         if upgraded:
@@ -294,7 +309,7 @@ class Board:
         self._ai_users = stored & self.members
         # Wer nicht mehr mitmacht, verliert die KI-Freigabe auch für später.
         if (
-            upgraded or unnumbered or untyped or self._ai_users != stored
+            upgraded or unnumbered or untyped or unresolved or self._ai_users != stored
             or len(self._views) != len(data.get("views", {}))
         ):
             await self._async_save()
@@ -486,6 +501,7 @@ class Board:
             **deepcopy(DEFAULTS),
             "visibility": self._default_visibility(uid),
             **fields,
+            "resolution": _resolution(fields, fields.get("completed", False)),
             "id": uuid4().hex,
             "number": self._take_number(),
             "created_by": uid,
@@ -519,6 +535,11 @@ class Board:
                 changes["repeat"] = {k: v for k, v in repeat.items() if k != "day"}
             elif old["repeat"] and all(repeat[k] == old["repeat"][k] for k in ("every", "unit")):
                 changes.pop("repeat", None)
+        completed = changes.get("completed", old["completed"])
+        if "resolution" in changes or completed != old["completed"]:
+            # Die Lösung kommt mit dem Erledigen und geht mit dem Wiederöffnen.
+            resolution = _resolution(changes, completed)
+            changes["resolution"] = resolution
         changed = {k: v for k, v in changes.items() if old[k] != v}
         if "visibility" in changed and old["created_by"] != uid:
             raise Denied("Nur wer das Issue erstellt hat, ändert die Sichtbarkeit")
@@ -538,7 +559,9 @@ class Board:
         for key, value in changed.items():
             if key == "completed":
                 new["completed_at"] = _now() if value else None
-                self._log(new, uid, "completed" if value else "reopened")
+                self._log(new, uid, "completed" if value else "reopened", new=new["resolution"])
+            elif key == "resolution" and "completed" in changed:
+                continue  # Steht schon beim Erledigen oder Wiederöffnen.
             elif key == "notes":
                 self._log(new, uid, "changed", field=key)
             else:
@@ -636,6 +659,7 @@ class Board:
                 **deepcopy(DEFAULTS),
                 "visibility": PRIVATE,
                 **fields,
+                "resolution": _resolution(fields, fields.get("completed", False)),
                 "id": uuid4().hex,
                 "source": item["source"],
                 "created_by": uid,

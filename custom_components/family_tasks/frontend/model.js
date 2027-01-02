@@ -5,7 +5,8 @@ export const TYPES = ["task", "idea"];
 export const toggled = (list, value) => (list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
 export const DUE_KEYS = ["late", "week", "month", "later", "none"];
 export const COL_KEYS = ["offen", "laufend", "wartet", "fertig"];
-export const PICKS = ["type", "status", "tags", "vis", "due", "done"];
+export const PICKS = ["type", "status", "resolution", "tags", "vis", "due", "done"];
+export const RESOLUTION_KEYS = ["done", "wontdo", "duplicate"];
 // Vor wie langer Zeit erledigt: «old» ist, was als archiviert gilt.
 export const DONE_KEYS = ["recent", "old"];
 export const LISTS = ["who", ...PICKS];
@@ -24,6 +25,8 @@ export const key = (t) => `I-${t.number}`;
 export const PATH = /^\/family-tasks(?:\/(?:(?:I|AUF)-(\d+))?)?\/?$/i;
 
 export const colOf = (t) => (t.completed ? "fertig" : t.status);
+// Die Lösung eines Issues; «none» heisst ungelöst.
+export const resolutionOf = (t) => (t.completed ? t.resolution || "done" : "none");
 // Archiviert: vor mehr als 14 Tagen erledigt. Es ändert sich nichts an den Daten.
 export const isArchived = (t) => t.completed && (t.completed_at || "").slice(0, 10) < addDays(-ARCHIVE_DAYS);
 export const nextDate = (t) => [t.follow_up, t.due_date].filter(Boolean).sort()[0] || "9999";
@@ -81,6 +84,7 @@ export function matches(t, f, query = "") {
   return (!f.who.length || f.who.some((w) => (w === "none" ? !t.assignees.length : t.assignees.includes(w))))
     && (!f.type.length || f.type.includes(t.type))
     && (!f.status.length || f.status.includes(colOf(t)))
+    && (!f.resolution.length || f.resolution.includes(resolutionOf(t)))
     && (!f.tags.length || f.tags.some((x) => (x === "" ? !t.tags.length : t.tags.includes(x))))
     && (!f.vis.length || f.vis.includes(t.visibility))
     && (!f.due.length || f.due.includes(bucket))
@@ -94,7 +98,7 @@ export function matches(t, f, query = "") {
  */
 export function scope(tasks, layout, filter) {
   if (layout === "archive") return tasks;
-  const done = filter.done.length || filter.status.includes("fertig");
+  const done = filter.done.length || filter.status.includes("fertig") || filter.resolution.some((r) => r !== "none");
   if ((layout === "mine" || layout === "plan") && !done) return tasks.filter((t) => !t.completed);
   return filter.done.includes("old") ? tasks : tasks.filter((t) => !isArchived(t));
 }

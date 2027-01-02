@@ -61,6 +61,14 @@ test("Darstellungen zeigen, was sie sollen", () => {
   assert.deepEqual(show("archive"), [1, 2, 3, 4]);
 });
 
+test("Nach der Lösung filtern holt auch Erledigtes in Für dich und Zeitplan", () => {
+  const list = [task(1), task(2, { completed: true, completed_at: m.addDays(0), resolution: "wontdo" }), task(3, { completed: true, completed_at: m.addDays(0) })];
+  const show = (layout, resolution) => ids(m.scope(list, layout, { ...none, resolution }).filter((t) => m.matches(t, { ...none, resolution })));
+  assert.deepEqual(show("plan", ["wontdo"]), [2]);
+  assert.deepEqual(show("plan", ["none"]), [1]);
+  assert.deepEqual(show("board", ["done"]), [3]);
+});
+
 test("Gruppen: leere fehlen, Nicht zugewiesen zuletzt, mehrere Zuständige in jeder Bahn", () => {
   const list = [task(1), task(2, { assignees: ["b", "a"] }), task(3, { assignees: ["weg"] })];
   const groups = m.groupItems(list, "assignee", ["a", "b", "c"]);

@@ -3,17 +3,17 @@
  * Zeigt nur, was der Server für das angemeldete Konto liefert; Rechte prüft
  * ausschliesslich der Server.
  */
-import { tr, setLanguage } from "./i18n.js?v=0.10.1";
-import { PATH, addDays, key, dropChanges, toggled } from "./model.js?v=0.10.1";
-import { esc, icon, button } from "./util.js?v=0.10.1";
-import { DetailMixin, aliases } from "./detail.js?v=0.10.1";
-import { DragMixin } from "./drag.js?v=0.10.1";
-import { LayoutMixin } from "./layouts.js?v=0.10.1";
-import { ViewMixin } from "./viewbar.js?v=0.10.1";
-import { SettingsMixin } from "./settings.js?v=0.10.1";
+import { tr, setLanguage } from "./i18n.js?v=0.11.0";
+import { PATH, addDays, key, dropChanges, toggled } from "./model.js?v=0.11.0";
+import { esc, icon, button } from "./util.js?v=0.11.0";
+import { DetailMixin, aliases } from "./detail.js?v=0.11.0";
+import { DragMixin } from "./drag.js?v=0.11.0";
+import { LayoutMixin } from "./layouts.js?v=0.11.0";
+import { ViewMixin } from "./viewbar.js?v=0.11.0";
+import { SettingsMixin } from "./settings.js?v=0.11.0";
 
 const STATIC = "/family_tasks_static";
-const ASSETS = "0.10.1";
+const ASSETS = "0.11.0";
 // Jede Aufgabe hat eine eigene Adresse: /family-tasks/I-12.
 const BASE = "/family-tasks";
 const taskPath = (t) => `${BASE}/${key(t)}`;
@@ -335,8 +335,11 @@ class FamilyTasksPanel extends HTMLElement {
     const t = this.tasks.find((x) => x.id === id);
     if (!t) return this._draw();
     const done = !t.completed;
+    const { resolution } = t;
     if (await this.update({ completed: done }, id)) {
-      this.toast(tr(done ? "«{title}» erledigt" : "«{title}» wieder offen", { title: t.title }), () => this.update({ completed: !done }, id));
+      // Rückgängig bringt beim Wiederöffnen auch die frühere Lösung zurück.
+      const back = done ? { completed: false } : { completed: true, ...(resolution && { resolution }) };
+      this.toast(tr(done ? "«{title}» erledigt" : "«{title}» wieder offen", { title: t.title }), () => this.update(back, id));
     }
   }
 
@@ -565,6 +568,7 @@ class FamilyTasksPanel extends HTMLElement {
       }
       case "tocol": this.pop = null; this.drop(t.id, { col: val }); return this.render();
       case "type": this.pop = null; this.render(); return this.update({ type: val });
+      case "resolution": this.pop = null; this.render(); return this.update({ resolution: val });
       case "popclose": this.pop = null; return this.render();
       case "label": {
         return this.update({ tags: toggled(t.tags, val) });
@@ -608,7 +612,7 @@ class FamilyTasksPanel extends HTMLElement {
       case "opt": return this.toggleFilter(this.pop.cat || "type", val);
       case "who": return this.toggleFilter("who", val);
       case "group": this.pop = null; return this.setFilter({ group: val });
-      case "clearpicks": return this.setFilter({ type: [], status: [], tags: [], vis: [], due: [], done: [] });
+      case "clearpicks": return this.setFilter({ type: [], status: [], resolution: [], tags: [], vis: [], due: [], done: [] });
       case "saveview": return this.saveView();
       case "resetview": this.changedFilter = null; return this.render();
       case "fold": this.folded.has(val) ? this.folded.delete(val) : this.folded.add(val); return this.render();
